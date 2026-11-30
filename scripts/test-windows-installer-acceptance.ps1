@@ -73,13 +73,16 @@ Remove-Item -LiteralPath $junction -Force
 Log 'plain assertion: junction path refused'
 
 # Strict ACL: SYSTEM/Administrators only is accepted; a user write grant is refused.
+# /inheritance:r copies the runner's personal TEMP ACEs as explicit; the strict assertion allows SYSTEM/Administrators only, so strip them first.
+$me = '{0}\{1}' -f $env:USERDOMAIN, $env:USERNAME
 icacls $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'icacls protect failed' }
+icacls $dir /remove:g $me 'CREATOR OWNER' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'icacls personal ACE removal failed' }
 icacls $dir /setowner '*S-1-5-32-544' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'icacls owner failed' }
 Assert-EdgeUpgradeAcl $dir
 Log 'ACL assertion: SYSTEM/Administrators-only fixture accepted'
-$me = '{0}\{1}' -f $env:USERDOMAIN, $env:USERNAME
 icacls $dir /grant ("{0}:(OI)(CI)F" -f $me) | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'icacls loosen failed' }
 $threw = $false

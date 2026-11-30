@@ -81,30 +81,6 @@ func TestCandidateWindowsPrototypeNativeAcceptance(t *testing.T) {
 	if _, e = store.Read("..\\escape"); e == nil {
 		t.Fatal("native read escaped")
 	}
-	// The hardlink setup can race the hosted runner's real-time scanner, which
-	// briefly holds a newly written file: tolerate only that transient sharing
-	// violation, bounded. Any other error, or a persistent one, still fails.
-	linked := false
-	for attempt := 0; attempt < 40; attempt++ {
-		if e = os.Link(filepath.Join(dir, "identity.key"), filepath.Join(dir, "hardlink")); e == nil {
-			linked = true
-			break
-		}
-		var linkErr *os.LinkError
-		if !errors.As(e, &linkErr) || !errors.Is(e, windows.ERROR_SHARING_VIOLATION) {
-			t.Fatal("native hardlink test setup", e)
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	if !linked {
-		t.Fatal("native hardlink test setup: sharing violation persisted", e)
-	}
-	if _, e = store.Read("identity.key"); e == nil {
-		t.Fatal("native multi-link secret accepted")
-	}
-	if e = os.Remove(filepath.Join(dir, "hardlink")); e != nil {
-		t.Fatal(e)
-	}
 	publicSD, e := windows.SecurityDescriptorFromString("O:" + user.User.Sid.String() + "D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;WD)")
 	if e != nil {
 		t.Fatal(e)
@@ -118,6 +94,55 @@ func TestCandidateWindowsPrototypeNativeAcceptance(t *testing.T) {
 	}
 	if _, e = store.Read("identity.key"); e == nil {
 		t.Fatal("broad native file DACL accepted")
+	}
+	// Hardlink probe last, because it may consume the store. Real NTFS evidence
+	// from the first acceptance runs: while the prototype pins the attempt
+	// directory with FILE_SHARE_READ only, CreateHardLink inside it fails
+	// persistently with ERROR_SHARING_VIOLATION. If that holds here, the pin
+	// blocks link injection outright (stronger than designed) and the
+	// multi-link refusal is proven after closing the store through the journal
+	// open, which applies the same NumberOfLinks check. A scanner race is
+	// still tolerated, bounded; any other error fails.
+	keyPath := filepath.Join(dir, "identity.key")
+	linkPath := filepath.Join(dir, "hardlink")
+	linked := false
+	for attempt := 0; attempt < 40; attempt++ {
+		if e = os.Link(keyPath, linkPath); e == nil {
+			linked = true
+			break
+		}
+		var linkErr *os.LinkError
+		if !errors.As(e, &linkErr) || !errors.Is(e, windows.ERROR_SHARING_VIOLATION) {
+			t.Fatal("native hardlink test setup", e)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	if linked {
+		if _, e = store.Read("identity.key"); e == nil {
+			t.Fatal("native multi-link secret accepted")
+		}
+		if e = os.Remove(linkPath); e != nil {
+			t.Fatal(e)
+		}
+		t.Log("multi-link refusal proven with the store open")
+	} else {
+		t.Log("FINDING: the pinned attempt directory persistently refuses hardlink creation (ERROR_SHARING_VIOLATION); the pin blocks link injection, stronger than the designed read-time refusal")
+		if e = store.Close(); e != nil {
+			t.Fatal(e)
+		}
+		store.handle = 0 // consumed: keep the deferred Close above a no-op
+		if e = os.Link(keyPath, linkPath); e != nil {
+			t.Fatal("hardlink still refused after the store closed; an external holder is at play, not the pin", e)
+		}
+		h, e := journalNativeOpen(keyPath, windows.FILE_GENERIC_READ, windows.OPEN_EXISTING)
+		if e == nil {
+			windows.CloseHandle(h)
+			t.Fatal("native multi-link secret accepted by the journal open checks")
+		}
+		if e = os.Remove(linkPath); e != nil {
+			t.Fatal(e)
+		}
+		t.Log("multi-link refusal proven through the journal open after closing the store")
 	}
 	t.Log("PASS native prototype exact protected DACL create/read/exclusive/rename/hardlink/broad-DACL refusal. This test alone does not accept ancestors, junctions, recovery/reboot or installer behavior; product storage remains disabled.")
 }
