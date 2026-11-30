@@ -32,6 +32,11 @@ on:
         required: false
         default: false
         type: boolean
+      windows_native_acceptance:
+        description: 'Run native journal/reparse/ACL/installer acceptance on a hosted Windows runner (no service, no owner deployment)'
+        required: false
+        default: false
+        type: boolean
 
 # a newer push to the same ref cancels the older run to save Actions minutes
 concurrency:
@@ -441,3 +446,40 @@ jobs:
           python3 scripts/test-selected-application-generation-route.py
       - name: Fixed historical/current application generations in disposable fixture
         run: sudo env PATH="$PATH" GITHUB_ACTIONS=true RUNNER_OS=Linux HEXTHINGS_SELECTED_GENERATION_ONLY=1 python3 scripts/test-secure-application-native.py
+
+  windows-native-acceptance:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_native_acceptance && github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache: false
+      - name: Candidate journal on real NTFS, unwired layer only
+        working-directory: edge
+        env:
+          HEX_JOURNAL_NATIVE_ACCEPTANCE: '1'
+        run: go test -tags hex_journal_native_acceptance -run '^TestCandidateJournalNative' -count=1 -v ./internal/claim/
+      - name: Native reparse and ACL probes, dormant prototype only
+        working-directory: edge
+        env:
+          HEX_NATIVE_CANDIDATE_STORE_ACCEPTANCE: '1'
+        run: go test -tags hex_candidate_native_prototype -run '^TestCandidateWindowsPrototype' -count=1 -v ./internal/claim/
+      - name: Installer read-only review and fail-closed probes, redirected ProgramData only
+        shell: pwsh
+        run: scripts/test-windows-installer-acceptance.ps1 -TranscriptDir "$env:RUNNER_TEMP\hx-installer-acceptance"
+      - name: Upload hash-pinned acceptance transcript
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-native-acceptance-transcript
+          path: ${{ runner.temp }}/hx-installer-acceptance/
+          if-no-files-found: warn
+          retention-days: 30
