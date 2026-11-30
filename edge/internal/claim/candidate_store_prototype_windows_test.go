@@ -4,10 +4,12 @@ package claim
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -79,8 +81,23 @@ func TestCandidateWindowsPrototypeNativeAcceptance(t *testing.T) {
 	if _, e = store.Read("..\\escape"); e == nil {
 		t.Fatal("native read escaped")
 	}
-	if e = os.Link(filepath.Join(dir, "identity.key"), filepath.Join(dir, "hardlink")); e != nil {
-		t.Fatal("native hardlink test setup", e)
+	// The hardlink setup can race the hosted runner's real-time scanner, which
+	// briefly holds a newly written file: tolerate only that transient sharing
+	// violation, bounded. Any other error, or a persistent one, still fails.
+	linked := false
+	for attempt := 0; attempt < 40; attempt++ {
+		if e = os.Link(filepath.Join(dir, "identity.key"), filepath.Join(dir, "hardlink")); e == nil {
+			linked = true
+			break
+		}
+		var linkErr *os.LinkError
+		if !errors.As(e, &linkErr) || !errors.Is(e, windows.ERROR_SHARING_VIOLATION) {
+			t.Fatal("native hardlink test setup", e)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	if !linked {
+		t.Fatal("native hardlink test setup: sharing violation persisted", e)
 	}
 	if _, e = store.Read("identity.key"); e == nil {
 		t.Fatal("native multi-link secret accepted")
@@ -120,7 +137,7 @@ func TestCandidateWindowsPrototypeReparseAclAcceptance(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	security, e := windows.SecurityDescriptorFromString("O:" + user.User.Sid.String() + "D:P(A;OICI;FA;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	security, e := windows.SecurityDescriptorFromString("O:" + user.User.Sid.String() + "D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
 	if e != nil {
 		t.Fatal(e)
 	}
