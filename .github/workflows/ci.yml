@@ -120,6 +120,11 @@ jobs:
           for t in linux/arm64 windows/amd64 windows/arm64; do
             CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/edge-agent
           done
+      - name: Guided secure connection setup tests (no Docker, loopback TLS only)
+        run: |
+          python3 scripts/test-secure-time-setup.py
+          python3 scripts/test-secure-tls-activate.py
+          python3 scripts/test-secure-connect.py
       - name: post failing server log as a commit comment
         if: failure() && github.event_name == 'push'
         env:
@@ -390,9 +395,6 @@ jobs:
       - name: Local preparation contracts
         run: |
           python3 scripts/test-secure-update-gui.py
-          python3 scripts/test-secure-time-setup.py
-          python3 scripts/test-secure-tls-activate.py
-          python3 scripts/test-secure-connect.py
           python3 scripts/test-secure-update-prepare.py
           python3 scripts/test-secure-update-review.py
           python3 scripts/test-secure-readiness.py
