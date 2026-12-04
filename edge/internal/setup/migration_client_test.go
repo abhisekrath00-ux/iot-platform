@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"github.com/abhisekrath00-ux/iot-platform/edge/internal/claim"
 	"net/http"
 	"net/http/httptest"
@@ -190,5 +191,43 @@ func TestExpiredMigrationRequestArchivesOnlyPublicStateBeforeExplicitRetry(t *te
 	keyAfter, _ := os.ReadFile(filepath.Join(dir, "identity.key"))
 	if !bytes.Equal(keyBefore, keyAfter) {
 		t.Fatal("saved key replaced")
+	}
+}
+
+func TestFetchBeforeApprovalReturnsTypedWaitAndChangesNothing(t *testing.T) {
+	dir := savedMigrationKey(t)
+	id := &claim.Identity{GatewayID: "same-gateway", IngestToken: "synthetic-only"}
+	local, e := ExistingKeyCSR(dir, "SAVED-1")
+	if e != nil {
+		t.Fatal(e)
+	}
+	gets := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			gets++
+		}
+		var staged MigrationRequest
+		if raw, e := os.ReadFile(filepath.Join(dir, "migration-request.json")); e == nil {
+			json.Unmarshal(raw, &staged)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"id": "request-id", "key_sha256": local.KeySHA256, "csr_sha256": staged.CSRSHA256, "state": "pending", "expires_at": time.Now().Add(time.Minute)})
+	}))
+	defer srv.Close()
+	if _, e := PrepareMigration(context.Background(), srv.Client(), srv.URL, dir, "SAVED-1", id); e != nil {
+		t.Fatal(e)
+	}
+	before, _ := os.ReadFile(filepath.Join(dir, "identity.key"))
+	for i := 0; i < 3; i++ {
+		_, e := FetchMigration(context.Background(), srv.Client(), srv.URL, dir, "SAVED-1", id)
+		if !errors.Is(e, ErrAwaitingApproval) {
+			t.Fatalf("poll %d: want typed wait, got %v", i, e)
+		}
+	}
+	after, _ := os.ReadFile(filepath.Join(dir, "identity.key"))
+	if gets != 3 || !bytes.Equal(before, after) {
+		t.Fatal("polling must be read-only")
+	}
+	if _, e := os.Stat(filepath.Join(dir, "identity.crt")); !os.IsNotExist(e) {
+		t.Fatal("certificate created before approval")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/abhisekrath00-ux/iot-platform/edge/internal/claim"
 	"io"
@@ -153,6 +154,11 @@ func PrepareMigration(ctx context.Context, client *http.Client, server, dir, ser
 	}
 	return out, nil
 }
+
+// ErrAwaitingApproval means the request is stored and unapproved; callers may
+// poll Fetch (a read-only GET) until the workspace administrator approves.
+var ErrAwaitingApproval = errors.New("waiting for workspace administrator fingerprint approval")
+
 func FetchMigration(ctx context.Context, client *http.Client, server, dir, serial string, id *claim.Identity) (MigrationBundle, error) {
 	var b MigrationBundle
 	raw, e := os.ReadFile(filepath.Join(dir, "migration-request.json"))
@@ -170,7 +176,7 @@ func FetchMigration(ctx context.Context, client *http.Client, server, dir, seria
 		return b, e
 	}
 	if b.State != "issued" {
-		return b, fmt.Errorf("waiting for workspace administrator fingerprint approval")
+		return b, ErrAwaitingApproval
 	}
 	if b.KeySHA256 != req.KeySHA256 || b.CSRSHA256 != req.CSRSHA256 {
 		return b, fmt.Errorf("approved request identity mismatch")

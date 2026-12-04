@@ -153,10 +153,48 @@ def main():
             sentinel=subprocess.check_output(oldcompose+['exec','-T','postgres','psql','-U','ci','-d','ci','-Atc','SELECT count(*) FROM ci_after_backup_proof'],text=True).strip()
             if sentinel!='1':raise RuntimeError('Configuration rollback lost data created after the backup')
             print('PASS production transport Docker adapter: real disposable baseline -> private immutable preflight -> verified pg_dump/listing -> stopped-writer current-image ACL export -> TLS candidate acceptance -> deliberate post-start failure -> exact-image/config rollback and restored selection; post-backup DB row retained. Not owner activation/bootstrap or power-loss proof.',flush=True)
+            # The guided TLS activation script (secure-tls-activate.py) on the same disposable
+            # project: first a forced acceptance failure must restore the exact previous
+            # runtime, then the real acceptance probes must commit. Synthetic only.
+            tls=load('secure-tls-activate');connect=load('secure-connect')
+            def fresh_evidence(name):
+                if (work/'.secure-deployment').exists():os.rename(work/'.secure-deployment',work/name)
+            fresh_evidence('.ci-rollback-evidence-1')
+            receipt=pf.preflight(txout,project,work)
+            bad={'https':lambda *a,**k:500}
+            try:tls.activate(work,project,txout/'preflight.json',lambda text:True,probes=bad,api_port=18100,wait=3)
+            except RuntimeError as error:
+                if 'restored and verified' not in str(error) or connect.tls_state(work)!='not active':raise
+                print('PASS secure-tls-activate: forced acceptance failure restored the exact previous runtime; state reads not active.',flush=True)
+            else:raise RuntimeError('secure-tls-activate did not roll back on a failed acceptance probe')
+            fresh_evidence('.ci-rollback-evidence-2')
+            receipt=pf.preflight(txout,project,work)
+            refused=[]
+            try:tls.activate(work,project,txout/'preflight.json',lambda text:(refused.append(text),False)[1],api_port=18100,wait=3)
+            except ValueError:pass
+            else:raise RuntimeError('Unconfirmed activation proceeded')
+            if not refused or 'No database-level writer fence' not in refused[0]:raise RuntimeError('Confirmation text lacks the no-fence limit')
+            if connect.tls_state(work)=='active':raise RuntimeError('Unconfirmed activation changed state')
+            fresh_evidence('.ci-rollback-evidence-3')
+            receipt=pf.preflight(txout,project,work)
+            result=tls.activate(work,project,txout/'preflight.json',lambda text:True,api_port=18100,wait=60)
+            if result['state']!='committed' or connect.tls_state(work)!='active':raise RuntimeError('secure-tls-activate did not commit with real acceptance')
+            print('PASS secure-tls-activate: real HTTPS (new CA, certificate name), API route, authenticated MQTT for api and ingest, anonymous refusal and ACL accepted, then committed; dashboard state reads active. Not source readings.',flush=True)
+            # Return to the baseline for the next disposable transaction. Disposable project only.
+            run('docker','compose','-p',project,'-f',str(txout/'compose.json'),'down','--remove-orphans')
+            run(*oldcompose,'up','-d')
+            for _ in range(90):
+                try:
+                    with urllib.request.urlopen('http://127.0.0.1:18100/healthz',timeout=2)as response:
+                        if response.status==200:break
+                except Exception:pass
+                time.sleep(.5)
+            else:raise RuntimeError('Baseline API did not return after secure-tls-activate segment')
+            fresh_evidence('.ci-rollback-evidence-4')
             # A second, distinct synthetic transaction verifies the successful
             # commit path too. Archive evidence only in this disposable fixture;
             # no owner state settlement/delete interface is supplied.
-            os.rename(work/'.secure-deployment',work/'.ci-rollback-evidence')
+            if (work/'.secure-deployment').exists():os.rename(work/'.secure-deployment',work/'.ci-rollback-evidence')
             receipt=pf.preflight(txout,project,work)
             observer=adapter.DisposableDocker(work,txout,project,gid)
             effects=production.DockerTransport(work,project,txout/'preflight.json',observer.authorize,observer.accept)

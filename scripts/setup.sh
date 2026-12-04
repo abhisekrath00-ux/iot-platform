@@ -90,6 +90,7 @@ cmd_status() {
     else printf '  %s %-14s %s\n' "$(dot_bad)" "$s" "$st"; fi
   done <<<"$rows"
   echo ""; printf '  %d of %d services up  %s\n' "$up" "$total" "$(bar "$up" "$total")"
+  if command -v python3 >/dev/null 2>&1; then printf '  Secure connection (TLS): %s\n' "$(python3 "$here/secure-connect.py" state 2>/dev/null || echo unknown)"; fi
 }
 bar() { local n=$1 t=$2 w=20 i out=""; [ "$t" -gt 0 ] || t=1; for ((i=0;i<w;i++)); do if [ $((i*t)) -lt $((n*w)) ]; then out+="$BAR_ON"; else out+="$BAR_OFF"; fi; done; printf '%s' "$out"; }
 cmd_logs() {
@@ -277,10 +278,19 @@ cmd_secure_prepare() {
   python3 "$here/secure-setup.py" --base-config "$base" --bind "$ip" --host "$host" --certs "$certs" --output "$output" --shared-gid "$gid" --confirm-private-route
   rc=$?;rm -f "$base";return "$rc"
 }
+cmd_secure_connect() {
+  command -v python3 >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1 || { echo "  Secure connection setup needs Python3 and OpenSSL; nothing changed."; return 1; }
+  need_docker || return 1
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && python3 -c 'import tkinter' >/dev/null 2>&1; then python3 "$here/secure-connect-gui.py"
+  else echo "  No desktop window available here, using the terminal version."; python3 "$here/secure-connect.py"; fi
+}
 dispatch() {
   case "$1" in
     single) shift; exec bash "$here/install.sh" "$@" ;;
     multi) shift; if [ $# -eq 0 ]; then if [ -t 0 ]; then guided_multi; else echo "multi node: bash scripts/setup.sh multi plan|render|check|drill --nodes n1=IP,n2=IP,n3=IP --vip IP"; echo "details: docs/ha-multi-node.md"; fi; else bash "$here/install-ha.sh" "$@"; fi ;;
+    secure-connect) cmd_secure_connect ;;
+    secure-tls-recover) shift; command -v python3 >/dev/null 2>&1 || { echo "  Needs Python3."; return 1; }
+      python3 "$here/secure-tls-activate.py" --root "$root" --project "${1:?usage: setup.sh secure-tls-recover PROJECT RECEIPT}" --receipt "${2:?usage: setup.sh secure-tls-recover PROJECT RECEIPT}" --recover ;;
     secure-update-gui) python3 "$here/secure-update-gui.py" ;;
     secure-update-prepare) shift;cmd_secure_update_prepare "$@" ;;
     secure-update-apply) shift;cmd_secure_update_apply "${1:-}" "${2:-}" ;;
@@ -302,9 +312,9 @@ if [ $# -gt 0 ]; then dispatch "$@"; exit $?; fi
 [ -t 0 ] && [ -t 1 ] || { echo "usage: setup.sh single|multi|status|health|logs|backup|verify|restore|upgrade|cluster|start|stop|restart|doctor|open|version|ai [args]  (the interactive menu needs a terminal)" >&2; exit 2; }
 
 # ---- interactive menu -------------------------------------------------------------------------
-labels=("Install single node" "Install multi node (3-node HA)" "Status" "Health check" "Follow logs" "Backup now" "Restore a backup" "Upgrade" "Cluster view" "Start" "Stop" "Restart" "Doctor" "AI status" "Open in browser" "Prepare private TLS setup" "Check secure setup readiness" "Review interrupted setup" "Review prepared server update" "Prepare server update plan" "Apply reviewed server update" "Quit")
-hints=("one-machine Docker setup" "plan automatic DB failover" "services and their state" "live probes and latency" "pick service; Ctrl-C stops" "Postgres dump to backups" "verify, confirm, restore" "legacy only; no secure upgrade" "HA leader, replicas and lag" "start; include saved AI model" "stop; keep data" "restart services" "Docker, disk, service checks" "local model status" "show/open web address" "prepare only; no activation" "check only; no changes" "review only; no recovery" "read-only; not update approval" "private plan; no update" "apply/recover; blocks legacy Upgrade" "")
-keys=(single multi status health logs backup restore upgrade cluster start stop restart doctor ai open secure-prepare secure-readiness secure-recovery-review secure-update-review secure-update-prepare secure-update-apply quit)
+labels=("Install single node" "Install multi node (3-node HA)" "Status" "Health check" "Follow logs" "Backup now" "Restore a backup" "Upgrade" "Cluster view" "Start" "Stop" "Restart" "Doctor" "AI status" "Open in browser" "Prepare private TLS setup" "Check secure setup readiness" "Review interrupted setup" "Review prepared server update" "Prepare server update plan" "Apply reviewed server update" "Secure connection setup" "Quit")
+hints=("one-machine Docker setup" "plan automatic DB failover" "services and their state" "live probes and latency" "pick service; Ctrl-C stops" "Postgres dump to backups" "verify, confirm, restore" "legacy only; no secure upgrade" "HA leader, replicas and lag" "start; include saved AI model" "stop; keep data" "restart services" "Docker, disk, service checks" "local model status" "show/open web address" "prepare only; no activation" "check only; no changes" "review only; no recovery" "read-only; not update approval" "private plan; no update" "apply/recover; blocks legacy Upgrade" "guided time, address, certificates, TLS" "")
+keys=(single multi status health logs backup restore upgrade cluster start stop restart doctor ai open secure-prepare secure-readiness secure-recovery-review secure-update-review secure-update-prepare secure-update-apply secure-connect quit)
 sel=0; n=${#labels[@]}
 cleanup() { [ "$COLOR" = 1 ] && printf '\033[?25h'; }
 trap 'cleanup; echo; exit 130' INT TERM

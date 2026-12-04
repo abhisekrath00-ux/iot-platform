@@ -340,5 +340,6 @@ say ""
 say "  Stop:      docker compose stop        Start: docker compose start"
 say "  Back up:   ./scripts/backup.sh        Logs:  docker compose logs -f api"
 say "  Next:      Add device (guided scan and onboarding), Settings (email, SSO, AI)"
+say "  Secure:    bash scripts/setup.sh secure-connect   (guided time, address, certificates, TLS; optional)"
 [ "$WARNINGS" -eq 0 ] || say "  Note:      $WARNINGS warning(s) above. The log is in $LOG."
 exit 0

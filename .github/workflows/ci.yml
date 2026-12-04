@@ -390,6 +390,9 @@ jobs:
       - name: Local preparation contracts
         run: |
           python3 scripts/test-secure-update-gui.py
+          python3 scripts/test-secure-time-setup.py
+          python3 scripts/test-secure-tls-activate.py
+          python3 scripts/test-secure-connect.py
           python3 scripts/test-secure-update-prepare.py
           python3 scripts/test-secure-update-review.py
           python3 scripts/test-secure-readiness.py

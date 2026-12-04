@@ -113,6 +113,43 @@ function Invoke-SetupPairing([string]$ServerAddress,[string]$GatewaySerial,[stri
   Assert-SetupExit $LASTEXITCODE "Secure pairing: $text"
   return ($text -join "`r`n")
 }
+function Get-TimeSourceCommands([string]$ServerAddress) {
+  Assert-SecureSetupServer $ServerAddress
+  $hostName=([Uri]$ServerAddress.Trim()).Host
+  if ($hostName -notmatch '^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$') { throw 'The server host name is not valid for a time source.' }
+  return @("w32tm /config /manualpeerlist:`"$hostName`" /syncfromflags:manual /reliable:no /update","net stop w32time","net start w32time","w32tm /resync")
+}
+function Use-ServerAsTimeSource([string]$ServerAddress) {
+  $commands=Get-TimeSourceCommands $ServerAddress
+  $text="This changes this PC's Windows time source to the HexThings server. If the server clock is wrong, this PC follows it. Commands (administrator):`n`n"+($commands -join "`n")+"`n`nRun them now?"
+  if (-not (Confirm-SetupRecovery 'Use server as time source' $text)) { return 'Cancelled. The time source was not changed.' }
+  foreach ($c in $commands) { $out=cmd.exe /c $c 2>&1; if ($LASTEXITCODE -ne 0) { throw "Time command failed: $c`n$($out -join "`n")" } }
+  return 'Time source set to the server and resync requested. Check the clock, then press Secure connect.'
+}
+function Invoke-SecureConnect([string]$ServerAddress,[string]$GatewaySerial) {
+  # One guided action: request, then wait for the workspace administrator's fingerprint approval
+  # (a human step on the dashboard, never automatic), then finish. Exit 3 from the agent means
+  # "stored, not approved yet": keep waiting. Anything else non-zero stops with its message.
+  Assert-NoPendingUpgrade
+  Assert-SecureSetupServer $ServerAddress
+  if (-not $GatewaySerial.Trim()) { throw 'Enter the saved gateway serial.' }
+  if (-not (Test-Path $exe)) { throw 'Install the edge application first.' }
+  if ((Get-Service HexmonEdge).Status -eq 'Running') { throw 'Stop the service before certificate pairing or recovery.' }
+  $common=@('-setup-server',$ServerAddress.Trim(),'-setup-serial',$GatewaySerial.Trim(),'-identity-dir',"$dir\data")
+  $text=& $exe '-request-secure-pairing' @common 2>&1
+  Assert-SetupExit $LASTEXITCODE "Secure pairing request: $text"
+  $shown=($text -join "`r`n")
+  $deadline=(Get-Date).AddMinutes(14)
+  while ((Get-Date) -lt $deadline) {
+    $output.Text="$shown`r`n`r`nWaiting for the administrator to approve this fingerprint on the dashboard (Edge setup, Load pairing requests). Checking every 10 seconds. Close this window to stop waiting; nothing is installed until approval."
+    for ($i=0;$i -lt 10;$i++) { Start-Sleep -Seconds 1;[System.Windows.Forms.Application]::DoEvents() }
+    $text=& $exe '-finish-secure-pairing' @common 2>&1
+    $rc=$LASTEXITCODE
+    if ($rc -eq 0) { return ($text -join "`r`n") }
+    if ($rc -ne 3) { throw "Secure pairing finish failed (exit $rc): $text" }
+  }
+  throw 'Not approved within 14 minutes. The request stays stored for a short time; press Secure connect again to request a fresh one.'
+}
 function Invoke-SetupExplorer([string]$Action) {
   if ($Action -notin @('open','close')) { throw 'Choose Open or Close explorer.' }
   if (-not (Test-Path $exe)) { throw 'Install the edge application first.' }
@@ -199,6 +236,8 @@ Button 'Stop' 142 421 110 { Run-Action { Stop-Service HexmonEdge;(Get-Service He
 Button 'Health' 262 421 110 { Run-Action { $text=& $exe -health -config $config 2>&1;$rc=$LASTEXITCODE;if ($rc -notin @(0,2)) { throw "Not healthy/running (exit $rc): $text" };$output.Text=if ($rc -eq 2) { "Running, but MQTT broker unreachable. Readings may be buffered. $text" } else { "Local health OK. Still verify sensor readings in HexThings. $text" } } }
 Button 'Open logs' 382 421 125 { Run-Action { $log="$dir\data\logs\edge-agent.log";if (-not (Test-Path $log)) { throw 'No agent log yet.' };Start-Process notepad.exe -ArgumentList ('"'+$log+'"');$output.Text='Opened the local agent log.' } }
 Button 'Uninstall' 517 421 140 { Run-Action { if ([System.Windows.Forms.MessageBox]::Show('Remove the HexThings Edge service and executable? Config and identity will be retained.','Uninstall edge','YesNo','Warning') -ne 'Yes') { $output.Text='Uninstall cancelled.';return }; & (Join-Path $here 'uninstall-windows.ps1');$output.Text='Uninstall script finished. Config/identity retained. This does not remove the separate HexThings server.' } }
+Button 'Secure connect' 22 470 200 { Run-Action { $output.Text=Invoke-SecureConnect $server.Text $serial.Text } }
+Button 'Use server as time' 237 470 195 { Run-Action { $output.Text=Use-ServerAsTimeSource $server.Text } }
 Button 'Send USB ports to dashboard' 447 470 210 { Run-Action {
  Assert-SecureSetupServer $server.Text
  if (-not (Test-Path $exe)) { throw 'Install the edge application first.' }

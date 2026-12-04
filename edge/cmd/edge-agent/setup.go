@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go.bug.st/serial"
 	"io"
@@ -95,6 +96,10 @@ func securePairing(finish bool, server, serial, dir string, out io.Writer) int {
 	bundle, e := setup.FetchMigration(ctx, client, server, dir, serial, id)
 	if e != nil {
 		fmt.Fprintln(out, e)
+		if errors.Is(e, setup.ErrAwaitingApproval) {
+			// Distinct exit code: nothing failed, the administrator has not approved yet.
+			return 3
+		}
 		return 1
 	}
 	if e = setup.FinishMigration(ctx, client, server, dir, serial, id, bundle); e != nil {
