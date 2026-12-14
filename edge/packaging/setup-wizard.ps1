@@ -178,7 +178,7 @@ $form.Text = 'HexThings Edge - Install and manage'
 $workArea=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $form.Size=New-Object System.Drawing.Size(700,([Math]::Min(800,$workArea.Height-40)))
 $form.MinimumSize=New-Object System.Drawing.Size(700,500)
-$form.AutoScroll=$true;$form.AutoScrollMinSize=New-Object System.Drawing.Size(0,952)
+$form.AutoScroll=$true;$form.AutoScrollMinSize=New-Object System.Drawing.Size(0,1030)
 $form.StartPosition = 'CenterScreen'; $form.AutoScaleMode = 'Dpi'
 $font = New-Object System.Drawing.Font('Segoe UI',10); $form.Font = $font
 function Label($text,$y) { $x=New-Object System.Windows.Forms.Label; $x.Text=$text;$x.Location=New-Object System.Drawing.Point(22,$y);$x.Size=New-Object System.Drawing.Size(635,30);$form.Controls.Add($x);return $x }
@@ -197,7 +197,8 @@ $boot=New-Object System.Windows.Forms.CheckBox;$boot.Text='Start automatically w
 $svc=Get-Service HexmonEdge -ErrorAction SilentlyContinue
 if ($svc) { $boot.Checked = $svc.StartType -eq 'Automatic' };if (Test-Path "$dir\start-on-boot") { $boot.Checked=$true }
 $null=Label 'No automatic discovery or commands. Config is checked before startup.' 330
-$output=New-Object System.Windows.Forms.TextBox;$output.Multiline=$true;$output.ReadOnly=$true;$output.ScrollBars='Vertical';$output.Location=New-Object System.Drawing.Point(22,734);$output.Size=New-Object System.Drawing.Size(635,160);$form.Controls.Add($output)
+$null=Label 'Secure connection: one guided action. Approve the fingerprint on the dashboard when asked.' 466
+$output=New-Object System.Windows.Forms.TextBox;$output.Multiline=$true;$output.ReadOnly=$true;$output.ScrollBars='Vertical';$output.Location=New-Object System.Drawing.Point(22,813);$output.Size=New-Object System.Drawing.Size(635,160);$form.Controls.Add($output)
 $output.Text="Install requires Administrator access. The agent runs as a Windows service. This build is unsigned.`r`nInstall does not prove a sensor is connected. Existing identity/config are retained."
 function Run-Action([scriptblock]$Action) { try { $output.Text='Working...';$form.Refresh(); & $Action; } catch { $output.Text="FAILED: $($_.Exception.Message)`r`nNo claim of complete setup. Check the existing service/config before retrying." } }
 function Button($text,$x,$y,$width,[scriptblock]$action) { $b=New-Object System.Windows.Forms.Button;$b.Text=$text;$b.Location=New-Object System.Drawing.Point($x,$y);$b.Size=New-Object System.Drawing.Size($width,38);$b.Add_Click($action);$form.Controls.Add($b) }
@@ -217,14 +218,14 @@ Button 'Install / upgrade' 22 372 190 { Run-Action {
   if ($boot.Checked) { Set-Content -Path "$dir\start-on-boot" -Value 'yes' } else { Set-SetupBoot $false }
   $code.Clear();if ($server.Text -and $serial.Text) { Get-SetupConfig $server.Text $serial.Text $boot.Checked $managed.Checked; $output.Text='Installed and server config checked. Press Start, then Health. A running service is not proof of a sensor reading.' } else { $output.Text='Installed only. Enter your server and gateway serial, then Connect / get config. Keep an existing claim code blank. Your identity and config were retained.' }
 } }
-Button 'Import YAML (advanced)' 227 470 205 { Run-Action {
+Button 'Import YAML (advanced)' 22 549 190 { Run-Action {
   if (-not (Test-Path $exe)) { throw 'Install the agent first.' }
   $dialog=New-Object System.Windows.Forms.OpenFileDialog;$dialog.Filter='YAML files (*.yaml;*.yml)|*.yaml;*.yml';if ($dialog.ShowDialog() -ne 'OK') { $output.Text='Import cancelled.';return }
   $candidate=$dialog.FileName
   Import-SetupConfig $candidate $boot.Checked
   $output.Text='Configuration imported and checked. Startup choice applied. Press Start, then check health and first reading in the dashboard.'
 } }
-Button 'Show local USB ports' 22 470 190 { Run-Action {
+Button 'Show local USB ports' 227 549 205 { Run-Action {
   $ports=@(Get-SetupSerialPorts)
   if ($ports.Count -eq 0) { $output.Text='Windows reports no serial ports. Check that the USB adapter is connected and its driver is installed. No ports were opened or probed.' }
   else { $output.Text="Serial ports Windows currently sees: $($ports -join ', ').`r`nThese are not verified meters. Unplug/replug your adapter and compare this list to identify its port, then choose that exact port in the dashboard. No port was opened, probed or automatically selected." }
@@ -236,31 +237,31 @@ Button 'Stop' 142 421 110 { Run-Action { Stop-Service HexmonEdge;(Get-Service He
 Button 'Health' 262 421 110 { Run-Action { $text=& $exe -health -config $config 2>&1;$rc=$LASTEXITCODE;if ($rc -notin @(0,2)) { throw "Not healthy/running (exit $rc): $text" };$output.Text=if ($rc -eq 2) { "Running, but MQTT broker unreachable. Readings may be buffered. $text" } else { "Local health OK. Still verify sensor readings in HexThings. $text" } } }
 Button 'Open logs' 382 421 125 { Run-Action { $log="$dir\data\logs\edge-agent.log";if (-not (Test-Path $log)) { throw 'No agent log yet.' };Start-Process notepad.exe -ArgumentList ('"'+$log+'"');$output.Text='Opened the local agent log.' } }
 Button 'Uninstall' 517 421 140 { Run-Action { if ([System.Windows.Forms.MessageBox]::Show('Remove the HexThings Edge service and executable? Config and identity will be retained.','Uninstall edge','YesNo','Warning') -ne 'Yes') { $output.Text='Uninstall cancelled.';return }; & (Join-Path $here 'uninstall-windows.ps1');$output.Text='Uninstall script finished. Config/identity retained. This does not remove the separate HexThings server.' } }
-Button 'Secure connect' 22 470 200 { Run-Action { $output.Text=Invoke-SecureConnect $server.Text $serial.Text } }
-Button 'Use server as time' 237 470 195 { Run-Action { $output.Text=Use-ServerAsTimeSource $server.Text } }
-Button 'Send USB ports to dashboard' 447 470 210 { Run-Action {
+Button 'Secure connect' 22 500 200 { Run-Action { $output.Text=Invoke-SecureConnect $server.Text $serial.Text } }
+Button 'Use server as time' 237 500 195 { Run-Action { $output.Text=Use-ServerAsTimeSource $server.Text } }
+Button 'Send USB ports to dashboard' 447 549 210 { Run-Action {
  Assert-SecureSetupServer $server.Text
  if (-not (Test-Path $exe)) { throw 'Install the edge application first.' }
  $text=& $exe -report-serial-ports -setup-server $server.Text.Trim() -identity-dir "$dir\data" 2>&1
  Assert-SetupExit $LASTEXITCODE "Serial inventory report: $text";$output.Text=($text -join "`r`n")
 } }
-Button 'Request secure pairing'  22 519 190 { Run-Action { $output.Text=Invoke-SetupPairing $server.Text $serial.Text 'request' } }
-Button 'Finish secure pairing' 227 519 205 { Run-Action { $output.Text=Invoke-SetupPairing $server.Text $serial.Text 'finish' } }
-Button 'Recover pairing' 447 519 210 { Run-Action { $output.Text=Invoke-SetupPairing $server.Text $serial.Text 'recover' } }
-Button 'Open device explorer' 22 568 290 { Run-Action {
+Button 'Request secure pairing' 22 598 190 { Run-Action { $output.Text=Invoke-SetupPairing $server.Text $serial.Text 'request' } }
+Button 'Finish secure pairing' 227 598 205 { Run-Action { $output.Text=Invoke-SetupPairing $server.Text $serial.Text 'finish' } }
+Button 'Recover pairing' 447 598 210 { Run-Action { $output.Text=Invoke-SetupPairing $server.Text $serial.Text 'recover' } }
+Button 'Open device explorer' 22 647 290 { Run-Action {
  $receipt=Invoke-SetupExplorer 'open'
  Start-Process -FilePath ([string]$receipt.url)
  $output.Text='Explorer opened on this PC only, for up to one hour. No service restart or meter read. Choose a connection and Start reading in the browser. Temporary ports are not saved. Close explorer releases them without stopping telemetry.'
 } }
-Button 'Close device explorer' 327 568 330 { Run-Action {
+Button 'Close device explorer' 327 647 330 { Run-Action {
  $null=Invoke-SetupExplorer 'close'
  $output.Text='Explorer listener and temporary connections closed. Existing source telemetry, configuration, identity and startup choice are unchanged.'
 } }
-$null=Label 'Interrupted install or upgrade? Review first. Recovery never starts the service.' 617
-Button 'Review install' 22 652 190 { Run-Action { $output.Text=Invoke-SetupRecoveryAction 'review' } }
-Button 'Resume install only' 227 652 205 { Run-Action { $output.Text=Invoke-SetupRecoveryAction 'resume' } }
-Button 'Restore previous executable' 447 652 210 { Run-Action { $output.Text=Invoke-SetupRecoveryAction 'restore' } }
-$null=Label 'Local status when running: http://127.0.0.1:8088 (on this PC only)' 906
+$null=Label 'Interrupted install or upgrade? Review first. Recovery never starts the service.' 696
+Button 'Review install' 22 731 190 { Run-Action { $output.Text=Invoke-SetupRecoveryAction 'review' } }
+Button 'Resume install only' 227 731 205 { Run-Action { $output.Text=Invoke-SetupRecoveryAction 'resume' } }
+Button 'Restore previous executable' 447 731 210 { Run-Action { $output.Text=Invoke-SetupRecoveryAction 'restore' } }
+$null=Label 'Local status when running: http://127.0.0.1:8088 (on this PC only)' 985
 if ($NoShow) { return }
 if ($RenderPreview) {
   $form.Show();$form.Refresh();[System.Windows.Forms.Application]::DoEvents()

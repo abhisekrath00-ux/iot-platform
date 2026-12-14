@@ -37,6 +37,11 @@ on:
         required: false
         default: false
         type: boolean
+      multivm_guided_tls:
+        description: 'Run the guided TLS setup on Ubuntu 22.04/24.04/26.04 and Windows 2022/2025 disposable VMs (no owner deployment)'
+        required: false
+        default: false
+        type: boolean
 
 # a newer push to the same ref cancels the older run to save Actions minutes
 concurrency:
@@ -122,6 +127,7 @@ jobs:
           done
       - name: Guided secure connection setup tests (no Docker, loopback TLS only)
         run: |
+          python3 scripts/test-windows-setup-layout.py
           python3 scripts/test-secure-time-setup.py
           python3 scripts/test-secure-tls-activate.py
           python3 scripts/test-secure-connect.py
@@ -490,3 +496,119 @@ jobs:
           path: ${{ runner.temp }}/hx-installer-acceptance/
           if-no-files-found: warn
           retention-days: 30
+
+  guided-tls-multivm-linux:
+    if: github.event_name == 'workflow_dispatch' && inputs.multivm_guided_tls && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            version: '22.04'
+          - os: ubuntu-24.04
+            version: '24.04'
+          - os: ubuntu-26.04
+            version: '26.04'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: |
+            server/go.sum
+            edge/go.sum
+      - name: Identify this VM
+        run: |
+          set -eu
+          . /etc/os-release; echo "VM: $PRETTY_NAME"
+          uname -srm
+          python3 -VV
+          docker version --format 'docker {{.Server.Version}}'
+          docker compose version
+          openssl version
+          timedatectl show | head -5
+      - name: Guided setup contracts on this VM
+        run: |
+          set -eu
+          python3 scripts/test-windows-setup-layout.py
+          python3 scripts/test-secure-time-setup.py
+          python3 scripts/test-secure-tls-activate.py
+          python3 scripts/test-secure-connect.py
+      - name: Real clock facts read from this VM, nothing changed
+        run: |
+          set -eu
+          python3 scripts/secure-time-setup.py status
+          python3 scripts/secure-time-setup.py plan-ntp time.cloudflare.com
+          python3 scripts/secure-time-setup.py plan-server-clock 10.20.30.0/24
+          test "$(python3 scripts/secure-connect.py state)" = 'not active'
+      - name: Actual Tk windows on a real display
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-tk xvfb
+          xvfb-run -a python3 scripts/test-secure-connect-gui-tk.py --require-display
+          xvfb-run -a python3 scripts/test-secure-update-gui-tk.py --require-display
+      - name: Real disposable stack, guided certificates and TLS activation
+        run: sudo -E python3 scripts/test-secure-native-linux.py
+
+  guided-tls-multivm-windows:
+    if: github.event_name == 'workflow_dispatch' && inputs.multivm_guided_tls && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            version: '2022'
+          - os: windows-2025
+            version: '2025'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Identify this VM
+        shell: powershell
+        run: |
+          $PSVersionTable
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, ProductType
+      - name: PowerShell 5.1 contracts, no installation
+        shell: powershell
+        run: |
+          & ./scripts/test-windows-desktop.ps1
+          & ./scripts/test-edge-windows-exits.ps1
+          & ./scripts/test-edge-manager.ps1
+          & ./scripts/test-admin-password.ps1
+      - name: PowerShell 7 contracts, no installation
+        shell: pwsh
+        run: |
+          ./scripts/test-windows-desktop.ps1
+          ./scripts/test-edge-windows-exits.ps1
+          ./scripts/test-edge-manager.ps1
+          ./scripts/test-admin-password.ps1
+      - name: Actual setup form pixels on this Windows build
+        shell: powershell
+        run: |
+          powershell -NoProfile -STA -ExecutionPolicy Bypass -File edge/packaging/setup-wizard.ps1 -RenderPreview "$env:RUNNER_TEMP/hexthings-edge-setup-${{ matrix.version }}.png"
+          if ($LASTEXITCODE -ne 0) { throw 'Form preview failed' }
+      - name: Actual clicks on the secure connection row
+        shell: powershell
+        run: |
+          powershell -NoProfile -STA -ExecutionPolicy Bypass -File scripts/test-edge-secure-connect-clicks-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Secure connection clicks failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guided-tls-windows-${{ matrix.version }}
+          path: ${{ runner.temp }}/hexthings-edge-setup*.png
+          if-no-files-found: warn
+          retention-days: 14
