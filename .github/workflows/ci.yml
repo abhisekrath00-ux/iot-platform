@@ -556,7 +556,7 @@ jobs:
           xvfb-run -a python3 scripts/test-secure-connect-gui-tk.py --require-display
           xvfb-run -a python3 scripts/test-secure-update-gui-tk.py --require-display
       - name: Real disposable stack, guided certificates and TLS activation
-        run: sudo -E python3 scripts/test-secure-native-linux.py
+        run: sudo env PATH="$PATH" GITHUB_ACTIONS=true RUNNER_OS=Linux python3 scripts/test-secure-native-linux.py
 
   guided-tls-multivm-windows:
     if: github.event_name == 'workflow_dispatch' && inputs.multivm_guided_tls && github.event.repository.private == false
