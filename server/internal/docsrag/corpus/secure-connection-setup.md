@@ -37,7 +37,7 @@ Hosted, real disposable Docker stack on an Ubuntu 24.04 runner (windows-installe
 
 Hosted Windows: PowerShell 5.1 and 7 contracts, the rendered setup form, and real PerformClick on the secure connection row with a stand-in agent and stubbed service state (refused serial, refused plain HTTP, refused running service, request, exit 3 waiting text, approval finish, w32tm text shown before a cancelled change).
 
-Hosted multi-VM, `multivm_guided_tls` in `ci.yml`, ci runs 1728 and 1729; the 26.04 evidence is run 1729. Ubuntu 22.04, 24.04 and 26.04 each passed the contracts, the real clock read, both Tk windows and the full disposable-stack guided activation. The 26.04 leg ran on Ubuntu 26.04.1 LTS, kernel 7.0.0-1018-aws, Docker 29.4.2, Compose v5.1.3. Windows Server 2022 and 2025 each passed the PowerShell 5.1 and 7 contracts, the rendered form and the secure-connection clicks. The one red job in those runs is the pre-existing `react-router` npm advisory in `web/`, unrelated to this flow.
+Hosted multi-VM, `multivm_guided_tls` in `ci.yml`, ci runs 1728 and 1729; the 26.04 evidence is run 1729. Ubuntu 22.04, 24.04 and 26.04 each passed the contracts, the real clock read, both Tk windows and the full disposable-stack guided activation. The 26.04 leg ran on Ubuntu 26.04.1 LTS, kernel 7.0.0-1018-aws, Docker 29.4.2, Compose v5.1.3. Windows Server 2022 and 2025 each passed the PowerShell 5.1 and 7 contracts, the rendered form and the secure-connection clicks. The one red job in those runs is the pre-existing `react-router` npm advisory in `web/`, unrelated to this flow; it is fixed in ci 1730 by moving react-router-dom to 7.18.7.
 
 ## Not tested
 A person clicking through with UAC elevation; the dashboard fingerprint approval is a human step on another machine.
