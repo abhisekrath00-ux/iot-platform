@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"debug/elf"
 	"debug/pe"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -148,6 +149,9 @@ func TestRealBuiltEdgePackagesDownload(t *testing.T) {
 		switch p.Format {
 		case "exe":
 			verifyPackagePE(t, download, p.Arch)
+			// The downloaded setup exe must still carry the guided setup payload:
+			// read it back out of the artifact instead of trusting the build tree.
+			verifySetupExePayload(t, download, expectedVersion)
 		case "zip":
 			z, e := zip.NewReader(bytes.NewReader(download), int64(len(download)))
 			if e != nil {
@@ -280,5 +284,64 @@ func verifyPackagePE(t *testing.T, data []byte, arch string) {
 	}
 	if f.Machine != want || len(f.Sections) == 0 {
 		t.Fatal("wrong PE architecture", arch, f.Machine)
+	}
+}
+
+// verifySetupExePayload reads the zip the setup exe embeds and checks that the
+// payload shipped to the dashboard is the guided one. A PE header alone does not
+// prove which wizard the user actually downloads.
+func verifySetupExePayload(t *testing.T, exe []byte, version string) {
+	t.Helper()
+	eocd := bytes.LastIndex(exe, []byte("PK\x05\x06"))
+	if eocd < 0 || eocd+22 > len(exe) {
+		t.Fatal("setup exe has no end-of-central-directory record")
+	}
+	sizeCD := int(binary.LittleEndian.Uint32(exe[eocd+12:]))
+	offCD := int(binary.LittleEndian.Uint32(exe[eocd+16:]))
+	start := eocd - sizeCD - offCD
+	if start < 0 || start >= eocd || !bytes.HasPrefix(exe[start:], []byte("PK\x03\x04")) {
+		t.Fatalf("setup exe payload does not start at a local header (%d)", start)
+	}
+	z, err := zip.NewReader(bytes.NewReader(exe[start:eocd+22]), int64(eocd+22-start))
+	if err != nil {
+		t.Fatal("setup exe payload is not a readable zip:", err)
+	}
+	entries := map[string][]byte{}
+	for _, f := range z.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		r, e := f.Open()
+		if e != nil {
+			t.Fatal(e)
+		}
+		b, e := io.ReadAll(io.LimitReader(r, 100<<20))
+		r.Close()
+		if e != nil {
+			t.Fatal(e)
+		}
+		entries[f.Name] = b
+	}
+	for _, name := range []string{"edge-agent.exe", "setup-wizard.ps1", "install.ps1", "install-windows.ps1",
+		"install.bat", "uninstall-windows.ps1", "update-windows.ps1", "first-install-review.ps1",
+		"upgrade-transaction.ps1", "edge-agent.example.yaml"} {
+		if _, ok := entries[name]; !ok {
+			t.Fatalf("setup payload is missing %s", name)
+		}
+	}
+	wizard := string(entries["setup-wizard.ps1"])
+	for _, marker := range []string{"Button 'Secure connect'", "Button 'Use server as time'",
+		"function Invoke-SecureConnect", "function Use-ServerAsTimeSource", "$rc -ne 3",
+		"Button 'Secure connect' 22 500 200"} {
+		if !strings.Contains(wizard, marker) {
+			t.Fatalf("setup payload wizard is missing %q", marker)
+		}
+	}
+	agent := entries["edge-agent.exe"]
+	if !bytes.Contains(agent, []byte(version+"\x00")) {
+		t.Fatalf("setup payload agent does not carry version %s", version)
+	}
+	if !bytes.Contains(agent, []byte("waiting for workspace administrator fingerprint approval")) {
+		t.Fatal("setup payload agent has no awaiting-approval path")
 	}
 }

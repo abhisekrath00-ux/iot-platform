@@ -131,6 +131,15 @@ jobs:
           python3 scripts/test-secure-time-setup.py
           python3 scripts/test-secure-tls-activate.py
           python3 scripts/test-secure-connect.py
+      - name: Real edge packages through the dashboard download handler
+        run: |
+          set -euo pipefail
+          # One version for both the build and the assertion; bump with the release.
+          ver=0.2.2
+          bash scripts/build-edge.sh "$ver"
+          cd server
+          TEST_EDGE_PACKAGE_DIR="$GITHUB_WORKSPACE/dist/edge" TEST_EDGE_PACKAGE_VERSION="$ver" \
+            go test ./cmd/api -run '^TestRealBuiltEdgePackagesDownload$' -count=1 -v
       - name: post failing server log as a commit comment
         if: failure() && github.event_name == 'push'
         env:
