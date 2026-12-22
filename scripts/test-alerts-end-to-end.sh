@@ -179,6 +179,11 @@ for _ in $(seq 1 30); do
   [ "$n" -gt 0 ] && break
   sleep 1
 done
+# Delivery runs after the alert row is written, so give the senders their own window.
+for _ in $(seq 1 20); do
+  [ -s "$work/hook.txt" ] && [ -s "$work/mail.txt" ] && break
+  sleep 1
+done
 
 echo '--- evidence: the alert the API reports'
 api http://127.0.0.1:8000/v1/alerts | jq -c '.[] | {severity, message, status, device_id}'
@@ -188,6 +193,9 @@ cat "$work/hook.txt" 2>/dev/null || echo 'the webhook receiver got nothing'
 
 echo '--- evidence: the message the SMTP sink got'
 cat "$work/mail.txt" 2>/dev/null || echo 'the SMTP sink got nothing'
+
+echo '--- evidence: what the ingest worker said about delivery'
+tail -20 "$work/ingest.log"
 
 alerts=$(api http://127.0.0.1:8000/v1/alerts | jq 'length')
 [ "$alerts" -gt 0 ] || { echo 'FAIL no alert was raised'; tail -20 "$work/ingest.log"; exit 1; }
