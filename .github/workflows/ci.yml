@@ -697,6 +697,8 @@ jobs:
           pg_isready -h 127.0.0.1
           ss -ltn | grep 1883 || { cat /var/log/mosquitto/mosquitto.log 2>/dev/null; exit 1; }
           '@
+          # The runner writes this script with Windows line endings; bash needs them gone.
+          $sh = $sh -replace "`r", ''
           $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
           wsl -d hexthings-cross -- bash -lc "echo $b64 | base64 -d > /tmp/install.sh && bash /tmp/install.sh"
           if ($LASTEXITCODE -ne 0) { throw 'server dependencies did not install inside the distribution' }
@@ -756,6 +758,7 @@ jobs:
           while True:
               c, _ = s.accept(); threading.Thread(target=handle, args=(c,), daemon=True).start()
           '@
+          $slave = $slave -replace "`r", ''
           $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($slave))
           wsl -d hexthings-cross -- bash -lc "echo $b64 | base64 -d > /opt/meter.py && (setsid nohup python3 /opt/meter.py >/tmp/meter.log 2>&1 &) && sleep 2 && ss -ltn | grep 15020 && cat /tmp/meter.log"
           if ($LASTEXITCODE -ne 0) { throw 'the Modbus TCP meter did not start inside the distribution' }
@@ -770,12 +773,15 @@ jobs:
           export API_PORT=8000 JWT_SIGNING_SECRET='ci-windows-to-linux-secret-not-a-deployment' LOCAL_LOGIN=1
           cd /opt/hexthings
           setsid nohup ./api >/tmp/api.log 2>&1 &
-          setsid nohup ./ingest >/tmp/ingest.log 2>&1 &
-          for i in $(seq 1 40); do
+          for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8000/readyz >/dev/null 2>&1; then echo "api ready after ${i}s"; break; fi
             sleep 1
           done
           curl -fsS http://127.0.0.1:8000/readyz || { tail -40 /tmp/api.log; exit 1; }
+          # The ingest worker needs the schema the API just migrated, so it starts second.
+          setsid nohup ./ingest >/tmp/ingest.log 2>&1 &
+          sleep 2
+          tail -5 /tmp/ingest.log
           ./tenantctl create --id ci-w2l --name 'CI Windows to Linux' --admin-email ci-w2l@example.invalid --password-stdin <<'PW'
           Ci-W2l-Pass-2026!
           PW
@@ -787,6 +793,8 @@ jobs:
           cat /tmp/claim.json
           python3 -c 'import json;d=json.load(open("/tmp/claim.json"));print("claim code for gateway", d.get("gateway_id"))'
           '@
+          # The runner writes this script with Windows line endings; bash needs them gone.
+          $sh = $sh -replace "`r", ''
           $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
           wsl -d hexthings-cross -- bash -lc "echo $b64 | base64 -d > /tmp/plane.sh && bash /tmp/plane.sh"
           if ($LASTEXITCODE -ne 0) { throw 'the control plane did not start or the claim code was not minted' }
@@ -859,6 +867,8 @@ jobs:
           su postgres -c "psql -d hexthings -tAc \"select serial, status from gateways\""
           tail -20 /tmp/ingest.log
           '@
+          # The runner writes this script with Windows line endings; bash needs them gone.
+          $sh = $sh -replace "`r", ''
           $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
           $report = wsl -d hexthings-cross -- bash -lc "echo $b64 | base64 -d > /tmp/check.sh && bash /tmp/check.sh"
           $report | ForEach-Object { Write-Host $_ }
