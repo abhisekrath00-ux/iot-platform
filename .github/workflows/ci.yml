@@ -689,13 +689,15 @@ jobs:
           su postgres -c "psql -q -c \"ALTER USER postgres PASSWORD 'hexthings-ci'\""
           su postgres -c "psql -q -c 'DROP DATABASE IF EXISTS hexthings'" 
           su postgres -c "psql -q -c 'CREATE DATABASE hexthings'"
-          # A standalone broker config: the packaged default may already declare 1883.
-          printf 'listener 1883 0.0.0.0\nallow_anonymous true\npersistence false\n' > /etc/mosquitto/ci.conf
+          # The packaged broker binds to localhost; the Windows side has to reach it
+          # across the WSL2 network, so replace its config and restart it.
+          pkill -x mosquitto || true
+          printf 'listener 1883 0.0.0.0\nallow_anonymous true\npersistence false\n' > /etc/mosquitto/mosquitto.conf
           mkdir -p /run/mosquitto && chown mosquitto /run/mosquitto
-          mosquitto -c /etc/mosquitto/ci.conf -d
+          mosquitto -c /etc/mosquitto/mosquitto.conf -d
           sleep 2
           pg_isready -h 127.0.0.1
-          ss -ltn | grep 1883 || { cat /var/log/mosquitto/mosquitto.log 2>/dev/null; exit 1; }
+          ss -ltn | grep -q '0.0.0.0:1883' || { cat /var/log/mosquitto/mosquitto.log 2>/dev/null; ss -ltn; exit 1; }
           '@
           # The runner writes this script with Windows line endings; bash needs them gone.
           $sh = $sh -replace "`r", ''
@@ -719,7 +721,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'tenantctl build for linux failed' }
           } finally { Pop-Location }
           $env:GOOS = ''; $env:GOARCH = ''
-          $wslOut = ($out -replace '\\','/') -replace '^([A-Za-z]):','/mnt/$1'
+          # WSL mounts drives under a lowercase /mnt/<letter>; RUNNER_TEMP is on D: here.
+          $drive = $out.Substring(0,1).ToLower()
+          $wslOut = '/mnt/' + $drive + ($out.Substring(2) -replace '\\','/')
+          wsl -d hexthings-cross -- bash -lc "ls -d /mnt/$drive || ls /mnt"
           wsl -d hexthings-cross -- bash -lc "mkdir -p /opt/hexthings && cp '$wslOut'/* /opt/hexthings/ && chmod +x /opt/hexthings/* && ls -l /opt/hexthings"
           if ($LASTEXITCODE -ne 0) { throw 'the Linux binaries did not reach the distribution' }
           wsl -d hexthings-cross -- bash -lc '/opt/hexthings/api -h 2>&1 | head -3 || true'
