@@ -929,9 +929,12 @@ jobs:
           setsid nohup mosquitto -c /etc/mosquitto/mosquitto.conf >/tmp/mosquitto.log 2>&1 &
           for i in $(seq 1 10); do ss -ltn | grep -q '0.0.0.0:8883' && break; sleep 1; done
           ss -ltn | grep -q '0.0.0.0:8883' || { cat /tmp/mosquitto.log; ss -ltn; exit 1; }
-          pkill -f '/opt/hexthings/api' || true
-          pkill -f '/opt/hexthings/ingest' || true
-          sleep 2
+          # They were started as ./api and ./ingest, so match the process name, not the path.
+          pkill -x api || true
+          pkill -x ingest || true
+          for i in $(seq 1 10); do ss -ltn | grep -q ':8000' || break; sleep 1; done
+          ss -ltn | grep -q ':8000' && { echo 'the old API is still holding the port'; exit 1; }
+          sleep 1
           export DATABASE_URL='postgres://postgres:hexthings-ci@127.0.0.1:5432/hexthings?sslmode=disable'
           export MQTT_HOST=127.0.0.1 MQTT_PORT=8883 MQTT_TLS=true
           export MQTT_CA_FILE=/opt/pki/ca.crt MQTT_CERT_FILE=/opt/pki/api.crt MQTT_KEY_FILE=/opt/pki/api.key
@@ -945,6 +948,7 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8000/readyz || { tail -40 /tmp/api.log; exit 1; }
+          head -3 /tmp/api.log
           setsid nohup ./ingest >/tmp/ingest.log 2>&1 &
           sleep 3
           tail -5 /tmp/ingest.log
