@@ -27,7 +27,7 @@ a person to stay signed in.
 
 ## Delivery and integrity
 
-`bash scripts/build-edge.sh 0.2.0` builds ten artifacts (two OS/CPU installer
+`bash scripts/build-edge.sh 0.2.2` builds ten artifacts (two OS/CPU installer
 pairs, archives and Debian packages), `SHA256SUMS` and `manifest.json`. The server
 Docker image builds and contains these under `/edge-packages`; rebuilding the
 server image is required to get the new dashboard downloads on an existing
@@ -43,6 +43,17 @@ inventory. Missing, linked, changed or hash-mismatched packages fail closed with
 an explicit error; there is no SPA fallback or off-site replacement. Package
 bytes are checked against their SHA256 before a download is sent. No enrollment
 code, user config or private key is bundled in a generic installer.
+
+The CI go job builds those ten artifacts with `scripts/build-edge.sh` and runs
+`TestRealBuiltEdgePackagesDownload`, which serves them through the real handler
+over TLS for a signed-in tenant and checks: unauthenticated, malformed and expired
+requests refused; the inventory served; every package byte-identical with its
+SHA256 and download headers; PE and ELF machine types per architecture; and, for
+the Windows setup exe, the embedded payload read back out of the downloaded bytes
+(all ten files, the guided wizard's two new buttons and its exit-3 wait, and the
+agent's version stamp). A 0.2.1 exe served beside a manifest that matches it fails
+that last check, which is how a stale installer is caught. Still unproven: a real
+browser download and a real Windows install.
 
 ## Configuration and safety
 
