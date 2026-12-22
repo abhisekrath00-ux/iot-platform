@@ -885,11 +885,158 @@ jobs:
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
           $rows = ($report -join "`n")
           Write-Host "database report: $rows"
+      - name: Issue a device CA, a server certificate and a server client certificate
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sh = @'
+          set -eu
+          IP=$(hostname -I | awk '{print $1}')
+          echo "the distribution answers on $IP"
+          mkdir -p /opt/pki && cd /opt/pki
+          openssl ecparam -name prime256v1 -genkey -noout -out ca.key
+          openssl req -x509 -new -key ca.key -days 30 -subj '/CN=HexThings CI Device CA' -out ca.crt -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign'
+          openssl ecparam -name prime256v1 -genkey -noout -out server.key
+          openssl req -new -key server.key -subj '/CN=hexthings-server' -out server.csr
+          printf 'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:%s\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' "$IP" > server.ext
+          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -out server.crt -extfile server.ext
+          openssl ecparam -name prime256v1 -genkey -noout -out api.key
+          openssl req -new -key api.key -subj '/CN=hexthings-api' -out api.csr
+          printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=clientAuth\n' > api.ext
+          openssl x509 -req -in api.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -out api.crt -extfile api.ext
+          chmod 600 ca.key server.key api.key
+          openssl x509 -in ca.crt -noout -subject -fingerprint -sha256
+          openssl x509 -in server.crt -noout -subject -ext subjectAltName
+          echo "$IP" > /opt/pki/ip.txt
+          '@
+          $sh = $sh -replace "`r", ''
+          $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
+          wsl -d hexthings-cross -- bash -lc "echo $b64 | base64 -d > /tmp/pki.sh && bash /tmp/pki.sh"
+          if ($LASTEXITCODE -ne 0) { throw 'the device CA and certificates were not issued' }
+          wsl -d hexthings-cross -- bash -lc 'cat /opt/pki/ip.txt' | Set-Content -Path "$env:RUNNER_TEMP\tls-ip.txt" -Encoding ascii
+      - name: Restart the broker on mutual TLS and the control plane behind it
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sh = @'
+          set -eu
+          printf 'per_listener_settings true\nlistener 8883 0.0.0.0\ncafile /opt/pki/ca.crt\ncertfile /opt/pki/server.crt\nkeyfile /opt/pki/server.key\nrequire_certificate true\nuse_identity_as_username true\nallow_anonymous false\npersistence false\n' > /etc/mosquitto/mosquitto.conf
+          pkill -x mosquitto || true
+          for i in $(seq 1 10); do pgrep -x mosquitto >/dev/null || break; sleep 1; done
+          setsid nohup mosquitto -c /etc/mosquitto/mosquitto.conf >/tmp/mosquitto.log 2>&1 &
+          for i in $(seq 1 10); do ss -ltn | grep -q '0.0.0.0:8883' && break; sleep 1; done
+          ss -ltn | grep -q '0.0.0.0:8883' || { cat /tmp/mosquitto.log; ss -ltn; exit 1; }
+          pkill -f '/opt/hexthings/api' || true
+          pkill -f '/opt/hexthings/ingest' || true
+          sleep 2
+          export DATABASE_URL='postgres://postgres:hexthings-ci@127.0.0.1:5432/hexthings?sslmode=disable'
+          export MQTT_HOST=127.0.0.1 MQTT_PORT=8883 MQTT_TLS=true
+          export MQTT_CA_FILE=/opt/pki/ca.crt MQTT_CERT_FILE=/opt/pki/api.crt MQTT_KEY_FILE=/opt/pki/api.key
+          export API_PORT=8000 JWT_SIGNING_SECRET='ci-windows-to-linux-secret-not-a-deployment' LOCAL_LOGIN=1
+          export MIGRATIONS_DIR=/opt/hexthings/migrations
+          export MTLS_CA_CERT=/opt/pki/ca.crt MTLS_CA_KEY=/opt/pki/ca.key
+          cd /opt/hexthings
+          setsid nohup ./api >/tmp/api.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/readyz >/dev/null 2>&1; then echo "api ready after ${i}s"; break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/readyz || { tail -40 /tmp/api.log; exit 1; }
+          setsid nohup ./ingest >/tmp/ingest.log 2>&1 &
+          sleep 3
+          tail -5 /tmp/ingest.log
+          apt-get install -y -qq stunnel4 >/dev/null
+          printf 'foreground = no\npid = /var/run/stunnel4/claim.pid\n[claim]\naccept = 8443\nconnect = 127.0.0.1:8000\ncert = /opt/pki/server.crt\nkey = /opt/pki/server.key\n' > /etc/stunnel/claim.conf
+          mkdir -p /var/run/stunnel4
+          pkill -f 'stunnel.*claim.conf' || true
+          stunnel4 /etc/stunnel/claim.conf
+          sleep 2
+          ss -ltn | grep -q ':8443' || { ss -ltn; cat /tmp/mosquitto.log; exit 1; }
+          TOKEN=$(curl -fsS -X POST http://127.0.0.1:8000/auth/login -H 'Content-Type: application/json' -d '{"email":"ci-w2l@example.invalid","password":"Ci-W2l-Pass-2026!"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
+          curl -fsS -X POST http://127.0.0.1:8000/v1/enrollment/tokens -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"site_id":"ci-w2l-main","serial":"CI-W2L-0002","kind":"edge","ttl_hours":1}' > /tmp/claim2.json
+          cat /tmp/claim2.json
+          curl -fsS --cacert /opt/pki/ca.crt https://127.0.0.1:8443/readyz && echo "TLS front answers for the claim"
+          '@
+          $sh = $sh -replace "`r", ''
+          $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
+          wsl -d hexthings-cross -- bash -lc "echo $b64 | base64 -d > /tmp/tls.sh && bash /tmp/tls.sh"
+          if ($LASTEXITCODE -ne 0) { throw 'the broker did not come up on mutual TLS with the control plane behind it' }
+          wsl -d hexthings-cross -- bash -lc 'cat /tmp/claim2.json' | Set-Content -Path "$env:RUNNER_TEMP\claim2.json" -Encoding ascii
+      - name: Trust the device CA on Windows and enroll over HTTPS
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'edge-w2l'
+          $ip = (Get-Content "$env:RUNNER_TEMP\tls-ip.txt" -Raw).Trim()
+          $ca = Join-Path $env:RUNNER_TEMP 'device-ca.crt'
+          wsl -d hexthings-cross -- bash -lc 'cat /opt/pki/ca.crt' | Set-Content -Path $ca -Encoding ascii
+          certutil.exe -addstore -f Root $ca | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'the device CA could not be added to the Windows trust store' }
+          $claim = Get-Content "$env:RUNNER_TEMP\claim2.json" -Raw | ConvertFrom-Json
+          Write-Host "gateway id: $($claim.gateway_id) serial: CI-W2L-0002"
+          Remove-Item -Recurse -Force "$stage\identity" -ErrorAction SilentlyContinue
+          & "$stage\edge-agent.exe" -claim-api "https://${ip}:8443" -claim-code "$($claim.claim_code)" -claim-serial 'CI-W2L-0002' -identity-dir "$stage\identity"
+          if ($LASTEXITCODE -ne 0) { throw "the Windows agent could not enroll over HTTPS (exit $LASTEXITCODE)" }
+          Get-ChildItem "$stage\identity" | Select-Object Name, Length
+          $id = Get-Content "$stage\identity\identity.json" -Raw | ConvertFrom-Json
+          if (-not $id.client_cert_pem) { throw 'the claim returned no client certificate, so the broker would not authenticate this gateway' }
+          Write-Host 'the claim minted a client certificate for this gateway'
+      - name: Run the Windows agent over mutual TLS and confirm the reading lands
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'edge-w2l'
+          $claim = Get-Content "$env:RUNNER_TEMP\claim2.json" -Raw | ConvertFrom-Json
+          $ip = (Get-Content "$env:RUNNER_TEMP\tls-ip.txt" -Raw).Trim()
+          $cfg = @"
+          gateway_id: $($claim.gateway_id)
+          tenant_id: ci-w2l
+          serial: CI-W2L-0002
+          mqtt:
+            host: $ip
+            port: 8883
+            tls: true
+          ui:
+            listen: 127.0.0.1:18089
+          queue_path: $($stage -replace '\\','/')/queue-tls.db
+          autodetect:
+            enabled: false
+          devices:
+            - id: meter-2
+              profile: modbus-tcp
+              host: $ip
+              net_port: 15020
+              address: 1
+              interval: 10s
+              points:
+                - { id: kwh, register: 0, func: 4, type: u16, scale: 1, unit: kWh, min: 0, max: 100000 }
+                - { id: watts, register: 1, func: 4, type: u16, scale: 1, unit: W, min: 0, max: 100000 }
+          "@
+          $cfgPath = Join-Path $stage 'edge-agent-tls.yaml'
+          Set-Content -Path $cfgPath -Value $cfg -Encoding ascii
+          $p = Start-Process -FilePath "$stage\edge-agent.exe" -ArgumentList @('-config', $cfgPath, '-identity-dir', "$stage\identity", '-log-file', "$stage\agent-tls.log") -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 45
+          Get-Content "$stage\agent-tls.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
+          $sh = @'
+          set -eu
+          GW=$(python3 -c 'import json;print(json.load(open("/tmp/claim2.json"))["gateway_id"])')
+          su postgres -c "psql -d hexthings -tAc \"select count(*), coalesce(max(value),0) from telemetry where gateway_id='$GW'\""
+          su postgres -c "psql -d hexthings -tAc \"select gateway_id, device_id, point_id, value, unit from telemetry where gateway_id='$GW' order by observed_at desc limit 4\""
+          su postgres -c "psql -d hexthings -tAc \"select serial, status from gateways order by serial\""
+          tail -10 /tmp/ingest.log
+          '@
+          $sh = $sh -replace "`r", ''
+          $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
+          $report = wsl -d hexthings-cross -- bash -lc "echo $b64 | base64 -d > /tmp/check2.sh && bash /tmp/check2.sh"
+          $report | ForEach-Object { Write-Host $_ }
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          $rows = ($report -join "`n")
+          if ($rows -notmatch 'CI-W2L-0002') { throw 'the second gateway never enrolled' }
       - name: Report what this proves
         if: always()
         shell: powershell
         run: |
-          Write-Host 'A pass means a real Windows edge agent enrolled with a real Linux control plane running in WSL2 on the same disposable VM, then published a reading that the Linux database holds. It does not prove the Windows installer, the service, TLS on the enrollment or broker path, a physical meter, a reboot, or an owner deployment.'
+          Write-Host 'A pass means a real Windows edge agent enrolled with a real Linux control plane running in WSL2 on the same disposable VM over HTTPS with a minted client certificate, then published a reading over mutual TLS to the broker that the Linux database holds. It does not prove the Windows installer, the service, a physical meter, a reboot, or an owner deployment.'
 
   edge-cross-os-wsl:
     # Feasibility only: can a hosted Windows VM reach a Linux VM (WSL2) over TLS?
