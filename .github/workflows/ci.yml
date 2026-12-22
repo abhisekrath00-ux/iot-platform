@@ -37,6 +37,11 @@ on:
         required: false
         default: false
         type: boolean
+      alerts_e2e:
+        description: 'Prove the alert path end to end on a disposable runner (rule breach to alert to webhook and SMTP sinks, no real accounts)'
+        required: false
+        default: false
+        type: boolean
       windows_to_linux:
         description: 'Run the real Windows edge agent against a Linux control plane inside WSL2 (enroll + reading, no installer, no owner deployment)'
         required: false
@@ -631,6 +636,28 @@ jobs:
           path: ${{ runner.temp }}/hexthings-edge-setup*.png
           if-no-files-found: warn
           retention-days: 14
+
+  alerts-end-to-end:
+    # Build-only proof: a real rule breach raises a real alert and it reaches a
+    # webhook receiver and an SMTP sink this job starts. No real accounts.
+    if: github.event_name == 'workflow_dispatch' && inputs.alerts_e2e && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: |
+            server/go.sum
+            edge/go.sum
+      - name: Prove a rule breach reaches a webhook and an SMTP sink
+        run: sudo -E env "PATH=$PATH" GITHUB_ACTIONS=true RUNNER_OS=Linux bash scripts/test-alerts-end-to-end.sh
 
   edge-windows-to-linux:
     # The real cross-OS path: a Windows edge agent enrolling with and publishing
