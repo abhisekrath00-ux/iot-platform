@@ -37,6 +37,11 @@ on:
         required: false
         default: false
         type: boolean
+      wsl_cross_os:
+        description: 'Prove a hosted Windows runner can reach a Linux service inside WSL2 (feasibility only, no product install)'
+        required: false
+        default: false
+        type: boolean
       multivm_guided_tls:
         description: 'Run the guided TLS setup on Ubuntu 22.04/24.04/26.04 and Windows 2022/2025 disposable VMs (no owner deployment)'
         required: false
@@ -621,3 +626,85 @@ jobs:
           path: ${{ runner.temp }}/hexthings-edge-setup*.png
           if-no-files-found: warn
           retention-days: 14
+
+  edge-cross-os-wsl:
+    # Feasibility only: can a hosted Windows VM reach a Linux VM (WSL2) over TLS?
+    # Nothing here installs HexThings, enrolls a gateway or reads a meter.
+    if: github.event_name == 'workflow_dispatch' && inputs.wsl_cross_os && github.event.repository.private == false
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Report the Windows and WSL versions on this VM
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
+          wsl --version
+          wsl --status
+          wsl --list --verbose
+      - name: Import an Ubuntu distribution into WSL2 from the published rootfs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'
+          $rootfs = 'ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz'
+          $dir = Join-Path $env:RUNNER_TEMP 'wsl'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest -Uri "$base/SHA256SUMS" -OutFile "$dir\SHA256SUMS" -UseBasicParsing
+          $line = (Select-String -Path "$dir\SHA256SUMS" -Pattern ([regex]::Escape($rootfs) + '$')).Line
+          if (-not $line) { throw "no published digest for $rootfs" }
+          $expected = $line.Split(' ')[0]
+          Write-Host "published rootfs sha256: $expected"
+          curl.exe -sSL -o "$dir\$rootfs" "$base/$rootfs"
+          if ($LASTEXITCODE -ne 0) { throw 'rootfs download failed' }
+          $actual = (Get-FileHash "$dir\$rootfs" -Algorithm SHA256).Hash.ToLower()
+          Write-Host "downloaded rootfs sha256: $actual"
+          if ($actual -ne $expected) { throw 'rootfs digest mismatch' }
+          $store = Join-Path $dir 'distro'
+          New-Item -ItemType Directory -Force $store | Out-Null
+          wsl --import hexthings-cross $store "$dir\$rootfs" --version 2
+          if ($LASTEXITCODE -ne 0) { throw 'wsl import failed' }
+          wsl --list --verbose
+          wsl -d hexthings-cross -- uname -a
+          wsl -d hexthings-cross -- sh -c 'head -2 /etc/os-release; ip -4 addr show | grep "inet "'
+      - name: Serve HTTPS inside the distribution and verify it from Windows
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The probe travels as base64 so no quoting has to survive PowerShell -> wsl -> bash.
+          $probe = @'
+          import http.server, ssl, sys
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  body = b'hexthings-cross-os-probe'
+                  self.send_response(200)
+                  self.send_header('Content-Type', 'text/plain')
+                  self.send_header('Content-Length', str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+              def log_message(self, *a):
+                  sys.stderr.write('request served')
+          srv = http.server.HTTPServer(('0.0.0.0', 8443), H)
+          ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          ctx.load_cert_chain('/tmp/c.pem', '/tmp/k.pem')
+          srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+          srv.serve_forever()
+          '@
+          $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($probe))
+          wsl -d hexthings-cross -- bash -lc "cd /tmp && openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 2 -subj '/CN=hexthings-cross' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' >/dev/null 2>&1 && echo '$b64' | base64 -d > probe.py && (nohup python3 probe.py > srv.log 2>&1 &) && sleep 3 && ss -ltn | grep 8443"
+          if ($LASTEXITCODE -ne 0) { wsl -d hexthings-cross -- bash -lc 'cat /tmp/srv.log'; throw 'HTTPS listener did not start inside WSL2' }
+          wsl -d hexthings-cross -- bash -lc 'cat /tmp/c.pem' | Set-Content -Path "$env:RUNNER_TEMP\wsl-ca.pem" -Encoding ascii
+          $body = curl.exe -sS --cacert "$env:RUNNER_TEMP\wsl-ca.pem" https://localhost:8443/
+          Write-Host "body from WSL2 over TLS: $body"
+          if ($body -ne 'hexthings-cross-os-probe') { throw 'Windows could not verify and reach the WSL2 HTTPS service' }
+          Write-Host 'PASS Windows reached a TLS service inside WSL2 with certificate verification'
+      - name: Report what this proves
+        if: always()
+        shell: powershell
+        run: |
+          Write-Host 'Feasibility only. A pass means a hosted Windows VM can run a real Linux distribution in WSL2 and reach it over verified TLS, which is the transport a Windows edge agent would use to an Ubuntu server. It does not install the edge agent, enroll a gateway, start a service, or read a meter.'
