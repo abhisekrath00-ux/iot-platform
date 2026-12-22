@@ -692,12 +692,14 @@ jobs:
           # The packaged broker binds to localhost; the Windows side has to reach it
           # across the WSL2 network, so replace its config and restart it.
           pkill -x mosquitto || true
+          # Wait for the packaged instance to let go of the port before ours binds it.
+          for i in $(seq 1 10); do pgrep -x mosquitto >/dev/null || break; sleep 1; done
           printf 'listener 1883 0.0.0.0\nallow_anonymous true\npersistence false\n' > /etc/mosquitto/mosquitto.conf
           mkdir -p /run/mosquitto && chown mosquitto /run/mosquitto
-          mosquitto -c /etc/mosquitto/mosquitto.conf -d
-          sleep 2
+          setsid nohup mosquitto -c /etc/mosquitto/mosquitto.conf >/tmp/mosquitto.log 2>&1 &
+          for i in $(seq 1 10); do ss -ltn | grep -q '0.0.0.0:1883' && break; sleep 1; done
           pg_isready -h 127.0.0.1
-          ss -ltn | grep -q '0.0.0.0:1883' || { cat /var/log/mosquitto/mosquitto.log 2>/dev/null; ss -ltn; exit 1; }
+          ss -ltn | grep -q '0.0.0.0:1883' || { cat /tmp/mosquitto.log; ss -ltn; exit 1; }
           '@
           # The runner writes this script with Windows line endings; bash needs them gone.
           $sh = $sh -replace "`r", ''
