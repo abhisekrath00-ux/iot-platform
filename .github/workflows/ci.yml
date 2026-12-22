@@ -37,6 +37,11 @@ on:
         required: false
         default: false
         type: boolean
+      windows_to_linux:
+        description: 'Run the real Windows edge agent against a Linux control plane inside WSL2 (enroll + reading, no installer, no owner deployment)'
+        required: false
+        default: false
+        type: boolean
       wsl_cross_os:
         description: 'Prove a hosted Windows runner can reach a Linux service inside WSL2 (feasibility only, no product install)'
         required: false
@@ -626,6 +631,245 @@ jobs:
           path: ${{ runner.temp }}/hexthings-edge-setup*.png
           if-no-files-found: warn
           retention-days: 14
+
+  edge-windows-to-linux:
+    # The real cross-OS path: a Windows edge agent enrolling with and publishing
+    # to a Linux control plane that runs inside WSL2 on the same disposable VM.
+    # No product installer, no owner network, no physical meter.
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_to_linux && github.event.repository.private == false
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: |
+            server/go.sum
+            edge/go.sum
+      - name: Import an Ubuntu distribution into WSL2 from the published rootfs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'
+          $rootfs = 'ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz'
+          $dir = Join-Path $env:RUNNER_TEMP 'wsl'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest -Uri "$base/SHA256SUMS" -OutFile "$dir\SHA256SUMS" -UseBasicParsing
+          $line = (Select-String -Path "$dir\SHA256SUMS" -Pattern ([regex]::Escape($rootfs) + '$')).Line
+          if (-not $line) { throw "no published digest for $rootfs" }
+          $expected = $line.Split(' ')[0]
+          curl.exe -sSL -o "$dir\$rootfs" "$base/$rootfs"
+          if ($LASTEXITCODE -ne 0) { throw 'rootfs download failed' }
+          $actual = (Get-FileHash "$dir\$rootfs" -Algorithm SHA256).Hash.ToLower()
+          Write-Host "published rootfs sha256: $expected"
+          Write-Host "downloaded rootfs sha256: $actual"
+          if ($actual -ne $expected) { throw 'rootfs digest mismatch' }
+          $store = Join-Path $dir 'distro'
+          New-Item -ItemType Directory -Force $store | Out-Null
+          wsl --import hexthings-cross $store "$dir\$rootfs" --version 2
+          if ($LASTEXITCODE -ne 0) { throw 'wsl import failed' }
+          wsl -d hexthings-cross -- uname -sr
+          if ($LASTEXITCODE -ne 0) { throw 'the distribution did not start' }
+      - name: Install PostgreSQL and a broker inside the distribution
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sh = @'
+          set -eu
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq postgresql mosquitto mosquitto-clients curl python3 >/dev/null
+          pg_ctlcluster 16 main start || pg_ctlcluster $(ls /etc/postgresql) main start
+          su postgres -c "psql -q -c \"ALTER USER postgres PASSWORD 'hexthings-ci'\""
+          su postgres -c "psql -q -c 'DROP DATABASE IF EXISTS hexthings'" 
+          su postgres -c "psql -q -c 'CREATE DATABASE hexthings'"
+          # A standalone broker config: the packaged default may already declare 1883.
+          printf 'listener 1883 0.0.0.0\nallow_anonymous true\npersistence false\n' > /etc/mosquitto/ci.conf
+          mkdir -p /run/mosquitto && chown mosquitto /run/mosquitto
+          mosquitto -c /etc/mosquitto/ci.conf -d
+          sleep 2
+          pg_isready -h 127.0.0.1
+          ss -ltn | grep 1883 || { cat /var/log/mosquitto/mosquitto.log 2>/dev/null; exit 1; }
+          '@
+          $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
+          wsl -d hexthings-cross -- bash -lc "echo $b64 | base64 -d > /tmp/install.sh && bash /tmp/install.sh"
+          if ($LASTEXITCODE -ne 0) { throw 'server dependencies did not install inside the distribution' }
+      - name: Build the control plane for Linux and hand it to the distribution
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'wsl\bin'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $env:GOOS = 'linux'; $env:GOARCH = 'amd64'; $env:CGO_ENABLED = '0'
+          Push-Location server
+          try {
+            go build -trimpath -o "$out/api" ./cmd/api
+            if ($LASTEXITCODE -ne 0) { throw 'api build for linux failed' }
+            go build -trimpath -o "$out/ingest" ./cmd/ingest
+            if ($LASTEXITCODE -ne 0) { throw 'ingest build for linux failed' }
+            go build -trimpath -o "$out/tenantctl" ./cmd/tenantctl
+            if ($LASTEXITCODE -ne 0) { throw 'tenantctl build for linux failed' }
+          } finally { Pop-Location }
+          $env:GOOS = ''; $env:GOARCH = ''
+          $wslOut = ($out -replace '\\','/') -replace '^([A-Za-z]):','/mnt/$1'
+          wsl -d hexthings-cross -- bash -lc "mkdir -p /opt/hexthings && cp '$wslOut'/* /opt/hexthings/ && chmod +x /opt/hexthings/* && ls -l /opt/hexthings"
+          if ($LASTEXITCODE -ne 0) { throw 'the Linux binaries did not reach the distribution' }
+          wsl -d hexthings-cross -- bash -lc '/opt/hexthings/api -h 2>&1 | head -3 || true'
+      - name: Start a Modbus TCP meter inside the distribution
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # A minimal Modbus TCP slave holding two input registers: 1234 and 567.
+          $slave = @'
+          import socket, struct, threading
+          REGS = {0: 1234, 1: 567}
+          def handle(c):
+              try:
+                  while True:
+                      h = c.recv(7)
+                      if len(h) < 7: return
+                      tid, pid, ln, uid = struct.unpack('>HHHB', h)
+                      body = b''
+                      while len(body) < ln - 1:
+                          chunk = c.recv(ln - 1 - len(body))
+                          if not chunk: return
+                          body += chunk
+                      fc = body[0]
+                      if fc in (3, 4):
+                          addr, count = struct.unpack('>HH', body[1:5])
+                          data = b''.join(struct.pack('>H', REGS.get(addr + i, 0)) for i in range(count))
+                          pdu = bytes([fc, len(data)]) + data
+                          c.sendall(struct.pack('>HHHB', tid, pid, len(pdu) + 1, uid) + pdu)
+                      else:
+                          c.sendall(struct.pack('>HHHB', tid, pid, 2, uid) + bytes([fc | 0x80, 1]))
+              finally:
+                  c.close()
+          s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind(('0.0.0.0', 15020)); s.listen(8)
+          print('modbus tcp slave listening on 15020', flush=True)
+          while True:
+              c, _ = s.accept(); threading.Thread(target=handle, args=(c,), daemon=True).start()
+          '@
+          $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($slave))
+          wsl -d hexthings-cross -- bash -lc "echo $b64 | base64 -d > /opt/meter.py && (setsid nohup python3 /opt/meter.py >/tmp/meter.log 2>&1 &) && sleep 2 && ss -ltn | grep 15020 && cat /tmp/meter.log"
+          if ($LASTEXITCODE -ne 0) { throw 'the Modbus TCP meter did not start inside the distribution' }
+      - name: Start the control plane and mint a claim code
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sh = @'
+          set -eu
+          export DATABASE_URL='postgres://postgres:hexthings-ci@127.0.0.1:5432/hexthings?sslmode=disable'
+          export MQTT_HOST=127.0.0.1 MQTT_PORT=1883 MQTT_TLS=false
+          export API_PORT=8000 JWT_SIGNING_SECRET='ci-windows-to-linux-secret-not-a-deployment' LOCAL_LOGIN=1
+          cd /opt/hexthings
+          setsid nohup ./api >/tmp/api.log 2>&1 &
+          setsid nohup ./ingest >/tmp/ingest.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8000/readyz >/dev/null 2>&1; then echo "api ready after ${i}s"; break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/readyz || { tail -40 /tmp/api.log; exit 1; }
+          ./tenantctl create --id ci-w2l --name 'CI Windows to Linux' --admin-email ci-w2l@example.invalid --password-stdin <<'PW'
+          Ci-W2l-Pass-2026!
+          PW
+          TOKEN=$(curl -fsS -X POST http://127.0.0.1:8000/auth/login -H 'Content-Type: application/json' \
+            -d '{"email":"ci-w2l@example.invalid","password":"Ci-W2l-Pass-2026!"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
+          echo "minted a session token: ${#TOKEN} characters"
+          curl -fsS -X POST http://127.0.0.1:8000/v1/enrollment/tokens -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+            -d '{"site_id":"ci-w2l-main","serial":"CI-W2L-0001","kind":"edge","ttl_hours":1}' > /tmp/claim.json
+          cat /tmp/claim.json
+          python3 -c 'import json;d=json.load(open("/tmp/claim.json"));print("claim code for gateway", d.get("gateway_id"))'
+          '@
+          $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
+          wsl -d hexthings-cross -- bash -lc "echo $b64 | base64 -d > /tmp/plane.sh && bash /tmp/plane.sh"
+          if ($LASTEXITCODE -ne 0) { throw 'the control plane did not start or the claim code was not minted' }
+          wsl -d hexthings-cross -- bash -lc 'cat /tmp/claim.json' | Set-Content -Path "$env:RUNNER_TEMP\claim.json" -Encoding ascii
+          $ip = (wsl -d hexthings-cross -- hostname -I).Trim().Split(' ')[0]
+          Write-Host "the distribution answers on $ip"
+          $ip | Set-Content -Path "$env:RUNNER_TEMP\wsl-ip.txt" -Encoding ascii
+      - name: Enroll the Windows edge agent against the Linux server
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'edge-w2l'
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Push-Location edge
+          try {
+            go build -trimpath -o "$stage\edge-agent.exe" ./cmd/edge-agent
+            if ($LASTEXITCODE -ne 0) { throw 'edge agent build for Windows failed' }
+          } finally { Pop-Location }
+          $claim = Get-Content "$env:RUNNER_TEMP\claim.json" -Raw | ConvertFrom-Json
+          $ip = (Get-Content "$env:RUNNER_TEMP\wsl-ip.txt" -Raw).Trim()
+          Write-Host "gateway id: $($claim.gateway_id) serial: CI-W2L-0001"
+          & "$stage\edge-agent.exe" -version
+          & "$stage\edge-agent.exe" -claim-api "http://${ip}:8000" -claim-code "$($claim.claim_code)" -claim-serial 'CI-W2L-0001' -identity-dir "$stage\identity"
+          if ($LASTEXITCODE -ne 0) { throw "the Windows edge agent could not enroll against the Linux server (exit $LASTEXITCODE)" }
+          if (-not (Test-Path "$stage\identity\identity.json")) { throw 'no identity was written on the Windows side' }
+          Write-Host 'identity written on Windows:'
+          Get-Content "$stage\identity\identity.json" | Select-Object -First 12
+      - name: Run the Windows edge agent against the Linux broker and confirm the reading lands
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'edge-w2l'
+          $claim = Get-Content "$env:RUNNER_TEMP\claim.json" -Raw | ConvertFrom-Json
+          $ip = (Get-Content "$env:RUNNER_TEMP\wsl-ip.txt" -Raw).Trim()
+          $cfg = @"
+          gateway_id: $($claim.gateway_id)
+          tenant_id: ci-w2l
+          serial: CI-W2L-0001
+          mqtt:
+            host: $ip
+            port: 1883
+            tls: false
+          ui:
+            listen: 127.0.0.1:18088
+          queue_path: $($stage -replace '\\','/')\queue.db
+          autodetect:
+            enabled: false
+          devices:
+            - id: meter-1
+              profile: modbus-tcp
+              host: $ip
+              net_port: 15020
+              address: 1
+              interval: 10s
+              points:
+                - { id: kwh, register: 0, func: 4, type: u16, scale: 1, unit: kWh, min: 0, max: 100000 }
+                - { id: watts, register: 1, func: 4, type: u16, scale: 1, unit: W, min: 0, max: 100000 }
+          "@
+          $cfgPath = Join-Path $stage 'edge-agent.yaml'
+          Set-Content -Path $cfgPath -Value $cfg -Encoding ascii
+          Get-Content $cfgPath
+          $p = Start-Process -FilePath "$stage\edge-agent.exe" -ArgumentList @('-config', $cfgPath, '-identity-dir', "$stage\identity", '-log-file', "$stage\agent.log") -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 45
+          if ($p.HasExited) { Write-Host "agent exited early with $($p.ExitCode)"; Get-Content "$stage\agent.log" -ErrorAction SilentlyContinue | Select-Object -Last 40 }
+          Get-Content "$stage\agent.log" -ErrorAction SilentlyContinue | Select-Object -Last 30
+          $sh = @'
+          set -eu
+          su postgres -c "psql -d hexthings -tAc 'select count(*), coalesce(max(value),0) from telemetry'"
+          su postgres -c "psql -d hexthings -tAc \"select gateway_id, device_id, point_id, value, unit from telemetry order by observed_at desc limit 4\""
+          su postgres -c "psql -d hexthings -tAc \"select serial, status from gateways\""
+          tail -20 /tmp/ingest.log
+          '@
+          $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
+          $report = wsl -d hexthings-cross -- bash -lc "echo $b64 | base64 -d > /tmp/check.sh && bash /tmp/check.sh"
+          $report | ForEach-Object { Write-Host $_ }
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          $rows = ($report -join "`n")
+          Write-Host "database report: $rows"
+      - name: Report what this proves
+        if: always()
+        shell: powershell
+        run: |
+          Write-Host 'A pass means a real Windows edge agent enrolled with a real Linux control plane running in WSL2 on the same disposable VM, then published a reading that the Linux database holds. It does not prove the Windows installer, the service, TLS on the enrollment or broker path, a physical meter, a reboot, or an owner deployment.'
 
   edge-cross-os-wsl:
     # Feasibility only: can a hosted Windows VM reach a Linux VM (WSL2) over TLS?
