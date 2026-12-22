@@ -644,9 +644,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
-          wsl --version
-          wsl --status
-          wsl --list --verbose
+          wsl --version; $versionExit = $LASTEXITCODE
+          wsl --status; $statusExit = $LASTEXITCODE
+          wsl --list --verbose; $listExit = $LASTEXITCODE
+          Write-Host "wsl exit codes: version=$versionExit status=$statusExit list=$listExit"
+          Write-Host 'A list exit code of 1 here only means no distribution is installed yet, which is expected on this image.'
+          exit 0
       - name: Import an Ubuntu distribution into WSL2 from the published rootfs
         shell: powershell
         run: |
