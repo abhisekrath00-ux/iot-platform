@@ -905,6 +905,9 @@ jobs:
           printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=clientAuth\n' > api.ext
           openssl x509 -req -in api.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -out api.crt -extfile api.ext
           chmod 600 ca.key server.key api.key
+          # The broker drops privileges, so it has to be able to read its own key.
+          chown mosquitto:mosquitto server.key server.crt ca.crt
+          chmod 640 server.key
           openssl x509 -in ca.crt -noout -subject -fingerprint -sha256
           openssl x509 -in server.crt -noout -subject -ext subjectAltName
           echo "$IP" > /opt/pki/ip.txt
