@@ -723,11 +723,13 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'tenantctl build for linux failed' }
           } finally { Pop-Location }
           $env:GOOS = ''; $env:GOARCH = ''
+          # The API applies SQL migrations from MIGRATIONS_DIR (default /migrations).
+          Copy-Item -Recurse -Force 'server/migrations' (Join-Path $out 'migrations')
           # WSL mounts drives under a lowercase /mnt/<letter>; RUNNER_TEMP is on D: here.
           $drive = $out.Substring(0,1).ToLower()
           $wslOut = '/mnt/' + $drive + ($out.Substring(2) -replace '\\','/')
           wsl -d hexthings-cross -- bash -lc "ls -d /mnt/$drive || ls /mnt"
-          wsl -d hexthings-cross -- bash -lc "mkdir -p /opt/hexthings && cp '$wslOut'/* /opt/hexthings/ && chmod +x /opt/hexthings/* && ls -l /opt/hexthings"
+          wsl -d hexthings-cross -- bash -lc "mkdir -p /opt/hexthings && cp -r '$wslOut'/* /opt/hexthings/ && chmod +x /opt/hexthings/api /opt/hexthings/ingest /opt/hexthings/tenantctl && ls -l /opt/hexthings && ls /opt/hexthings/migrations | head -3"
           if ($LASTEXITCODE -ne 0) { throw 'the Linux binaries did not reach the distribution' }
           wsl -d hexthings-cross -- bash -lc '/opt/hexthings/api -h 2>&1 | head -3 || true'
       - name: Start a Modbus TCP meter inside the distribution
@@ -778,6 +780,7 @@ jobs:
           export DATABASE_URL='postgres://postgres:hexthings-ci@127.0.0.1:5432/hexthings?sslmode=disable'
           export MQTT_HOST=127.0.0.1 MQTT_PORT=1883 MQTT_TLS=false
           export API_PORT=8000 JWT_SIGNING_SECRET='ci-windows-to-linux-secret-not-a-deployment' LOCAL_LOGIN=1
+          export MIGRATIONS_DIR=/opt/hexthings/migrations
           cd /opt/hexthings
           setsid nohup ./api >/tmp/api.log 2>&1 &
           for i in $(seq 1 60); do
