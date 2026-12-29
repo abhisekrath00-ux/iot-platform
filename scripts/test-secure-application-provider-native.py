@@ -171,7 +171,7 @@ def prove(parent_root,parent_project,newimage,testimage,basepath,preparation_onl
                 checkpoint('accept '+slot)
                 helper.probe(18103)
                 write_proof(slot+'-'+str(len(writes.stages)))
-                if helper.retained_snapshot!=snapshot or local('SELECT count(*) FROM schema_migrations')!='93':raise ValueError('Provider retained/schema acceptance failed.')
+                if helper.retained_snapshot!=snapshot or local('SELECT count(*) FROM schema_migrations')!='94':raise ValueError('Provider retained/schema acceptance failed.')
                 expected=m.state.read_private(value[slot])['services']
                 found=helper.identities(value[slot])
                 if any(found[name]['image']!=service['image']for name,service in expected.items()):raise ValueError('Provider accepted wrong immutable image.')
