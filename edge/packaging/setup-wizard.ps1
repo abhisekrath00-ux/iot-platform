@@ -250,7 +250,7 @@ Button 'Open logs' 382 421 125 { Run-Action { $log="$dir\data\logs\edge-agent.lo
 Button 'Uninstall' 517 421 140 { Run-Action { if ([System.Windows.Forms.MessageBox]::Show('Remove the HexThings Edge service and executable? Config and identity will be retained.','Uninstall edge','YesNo','Warning') -ne 'Yes') { $output.Text='Uninstall cancelled.';return }; & (Join-Path $here 'uninstall-windows.ps1');$output.Text='Uninstall script finished. Config/identity retained. This does not remove the separate HexThings server.' } }
 Button 'Secure connect' 22 500 200 { Run-Action { $output.Text=Invoke-SecureConnect $server.Text $serial.Text } }
 Button 'Use server as time' 237 500 195 { Run-Action { $output.Text=Use-ServerAsTimeSource $server.Text } }
-Button 'Send verified connection' 22 549 415 { Run-Action {
+Button 'Send verified connection' 447 500 210 { Run-Action {
  Assert-SecureSetupServer $server.Text
  $output.Text=Invoke-ReportVerifiedConnection $server.Text
 } }
