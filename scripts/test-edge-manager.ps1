@@ -116,6 +116,32 @@ $global:LASTEXITCODE=0
  try{$null=Invoke-SetupExplorer 'open'}catch{$blocked=$true};if(-not $blocked -or (Get-Content ($exe+'.args') -Raw) -ne $before){throw 'Explorer tried to run/start a stopped service'}
  $script:serviceState='Running';Set-Content $exe 'exit 23';$blocked=$false;try{$null=Invoke-SetupExplorer 'open'}catch{$blocked=$true};if(-not $blocked){throw 'Unconfirmed explorer request reported success'}
  Write-Host 'PASS explorer Open/Close receipts, exact local URI, saved identity/config, stopped-service and native-failure refusal. No browser/service/hardware execution.'
+ # Verified-connection report: exact flags, refusal on no read, no config/identity mutation.
+ @'
+$record=@{args=@($args)}|ConvertTo-Json -Depth 3
+Set-Content ($MyInvocation.MyCommand.Path+'.args') $record
+if($args -contains '-report-verified-connection'){Write-Output 'Reported the connection that answered (rtu, unit 17, registers 3048+2) to this gateway''s dashboard. Only the read that succeeded is reported.'}
+$global:LASTEXITCODE=0
+'@ | Set-Content $exe
+ $configHash=(Get-FileHash $config).Hash
+ $reported=Invoke-ReportVerifiedConnection 'https://server.example'
+ $argv=(Get-Content ($exe+'.args') -Raw|ConvertFrom-Json).args
+ if($argv -notcontains '-report-verified-connection' -or $argv -notcontains '-setup-server' -or $argv -notcontains 'https://server.example' -or $argv -notcontains '-identity-dir'){throw 'Verified connection report lost exact flags'}
+ if($reported -notmatch 'Reported the connection that answered'){throw 'Verified connection report did not carry the agent receipt'}
+ if((Get-FileHash $config).Hash -ne $configHash){throw 'Verified connection report changed config'}
+ foreach($bad in @('http://server.example','https://user:pass@server.example','https://server.example/path')) {
+  $blocked=$false;try{$null=Invoke-ReportVerifiedConnection $bad}catch{$blocked=$true};if(-not $blocked){throw "Unsafe report address accepted: $bad"}
+ }
+ @'
+Write-Output 'No verified connection to report yet. Open the device explorer, connect to the meter and read it once; the successful read is what gets reported.'
+$global:LASTEXITCODE=1
+'@ | Set-Content $exe
+ $blocked=$false;try{$null=Invoke-ReportVerifiedConnection 'https://server.example'}catch{$blocked=$true};if(-not $blocked){throw 'Report without a verified read claimed success'}
+ @'
+Write-Output 'Reported the connection that answered (rtu, unit 17, registers 3048+2) to this gateway''s dashboard.'
+$global:LASTEXITCODE=0
+'@ | Set-Content $exe
+ Write-Host 'PASS verified-connection report: exact flags, receipt required, unsafe address refused, no read means no report, config untouched. No network/hardware execution.'
 
 
 } finally {$env:ProgramData=$old;Remove-Item $tmp -Recurse -Force}

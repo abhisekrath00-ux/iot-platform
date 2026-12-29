@@ -150,6 +150,17 @@ function Invoke-SecureConnect([string]$ServerAddress,[string]$GatewaySerial) {
   }
   throw 'Not approved within 14 minutes. The request stays stored for a short time; press Secure connect again to request a fresh one.'
 }
+function Invoke-ReportVerifiedConnection([string]$ServerAddress) {
+  # Sends the connection that a real read in the explorer actually answered on. The agent refuses
+  # when nothing has been read, so the dashboard can never be offered a connection nobody proved.
+  Assert-SecureSetupServer $ServerAddress
+  if (-not (Test-Path $exe)) { throw 'Install the edge application first.' }
+  $text=& $exe -report-verified-connection -setup-server $ServerAddress.Trim() -identity-dir "$dir\data" 2>&1
+  $joined=($text -join "`r`n")
+  Assert-SetupExit $LASTEXITCODE "Verified connection report: $joined"
+  if ($joined -notmatch 'Reported the connection that answered') { throw "No verified connection was reported: $joined" }
+  return "$joined`r`nThe dashboard can now offer this connection when you create the device. It proves a read answered on those settings; it does not prove calibration."
+}
 function Invoke-SetupExplorer([string]$Action) {
   if ($Action -notin @('open','close')) { throw 'Choose Open or Close explorer.' }
   if (-not (Test-Path $exe)) { throw 'Install the edge application first.' }
@@ -239,6 +250,10 @@ Button 'Open logs' 382 421 125 { Run-Action { $log="$dir\data\logs\edge-agent.lo
 Button 'Uninstall' 517 421 140 { Run-Action { if ([System.Windows.Forms.MessageBox]::Show('Remove the HexThings Edge service and executable? Config and identity will be retained.','Uninstall edge','YesNo','Warning') -ne 'Yes') { $output.Text='Uninstall cancelled.';return }; & (Join-Path $here 'uninstall-windows.ps1');$output.Text='Uninstall script finished. Config/identity retained. This does not remove the separate HexThings server.' } }
 Button 'Secure connect' 22 500 200 { Run-Action { $output.Text=Invoke-SecureConnect $server.Text $serial.Text } }
 Button 'Use server as time' 237 500 195 { Run-Action { $output.Text=Use-ServerAsTimeSource $server.Text } }
+Button 'Send verified connection' 22 549 415 { Run-Action {
+ Assert-SecureSetupServer $server.Text
+ $output.Text=Invoke-ReportVerifiedConnection $server.Text
+} }
 Button 'Send USB ports to dashboard' 447 549 210 { Run-Action {
  Assert-SecureSetupServer $server.Text
  if (-not (Test-Path $exe)) { throw 'Install the edge application first.' }
