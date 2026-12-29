@@ -55,7 +55,7 @@ test('uncertain create response blocks a second claim request',async()=>{
 test('resumed source cannot send probe defaults without explicit review',async()=>{
  const {box,root}=await render({session_id:'session-999',gateway_id:'gw-999',serial:'999',gateway_status:'active',device_id:'dev-1',state:'profiled'});
  const send=Array.from(box.querySelectorAll<HTMLButtonElement>('button')).find(b=>b.textContent==='Send probe');
- expect(send?.disabled).toBe(true);expect(box.textContent).toContain('example test settings');
+ expect(send?.disabled).toBe(true);expect(box.textContent).toContain('nothing is filled in');expect(box.textContent).toContain('No read on this gateway has proven any of these settings');
  const form=box.querySelector('form')!;
  await act(async()=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(vi.mocked(api).mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);

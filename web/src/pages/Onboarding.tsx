@@ -1,5 +1,6 @@
 import ExplorerTemplateImport from '../components/ExplorerTemplateImport';
 import { prefillFromVerified, VerifiedConnection } from '../lib/verifiedConnection';
+import { reviewProbe } from '../lib/probeReview';
 import MapRegisters from '../components/MapRegisters';
 import SerialPortPicker from '../components/SerialPortPicker';
 import SecurePairing from '../components/SecurePairing';
@@ -16,7 +17,7 @@ import { api, download, EXTRA_DRIVERS, NETWORK_DRIVERS } from '../lib/api';
 // read-only port test -> live preview. Each step polls the session, whose
 // state the API derives from live evidence.
 
-interface ProbeSettings { port:string; baud:number; data_bits:number; stop_bits:number; parity:string; address:number; func:number; register:number; count:number; type:string; word_order:string; timeout_ms:number; }
+interface ProbeSettings { port:string; baud:number|''; data_bits:number|''; stop_bits:number|''; parity:string; address:number|''; func:number; register:number|''; count:number|''; type:string; word_order:string; timeout_ms:number; }
 interface Session {
   source?: {device_id:string;name:string;driver:string;connection:Record<string,any>} | null;
   session_id: string;
@@ -58,7 +59,7 @@ export default function Onboarding() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profileId, setProfileId] = useState('');
   const [deviceName, setDeviceName] = useState('');
-  const [probe, setProbe] = useState<ProbeSettings>({ port: '/dev/ttyUSB0', baud: 9600, data_bits: 8, stop_bits: 1, parity: 'none', address: 1, func: 3, register: 0, count: 2, type: 'f32', word_order: 'abcd', timeout_ms: 3000 });
+  const [probe, setProbe] = useState<ProbeSettings>({ port: '', baud: '', data_bits: '', stop_bits: '', parity: '', address: '', func: 3, register: '', count: '', type: 'f32', word_order: 'abcd', timeout_ms: 3000 });
   const [conn, setConn] = useState<Record<string, any>>({ port: '', baud: 9600, data_bits:8, stop_bits:1, parity:'none', address: '', host: '', net_port: 0, endpoint: 'opc.tcp://', interval_seconds: 10 }); // eslint-disable-line @typescript-eslint/no-explicit-any
   const [verifiedNote, setVerifiedNote] = useState('');
   async function useVerifiedConnection() {
@@ -74,6 +75,20 @@ export default function Onboarding() {
       setVerifiedNote(`No verified connection from this gateway yet. Open the device explorer on that PC, connect to the meter and read it once, then report it. (${String(e)})`);
     }
   }
+  // Provenance for the port test: what a real read on this gateway proved, and which ports it
+  // reported. Neither is assumed; both may be absent, and the form then says so.
+  const [probeVerified, setProbeVerified] = useState<VerifiedConnection | null>(null);
+  const [probeVerifiedNote, setProbeVerifiedNote] = useState('');
+  const [probeConfirmed, setProbeConfirmed] = useState(false);
+  const review = reviewProbe(probe, probeVerified, probeConfirmed);
+  useEffect(() => {
+    if (step !== 3 || !session?.gateway_id) return;
+    let active = true;
+    api<VerifiedConnection>(`/v1/gateways/${encodeURIComponent(session.gateway_id)}/verified-connection`)
+      .then(v => { if (!active) return; if (v && (v.transport === 'rtu' || v.transport === 'tcp')) setProbeVerified(v); else { setProbeVerified(null); setProbeVerifiedNote('This gateway reported a connection that cannot be read as a verified read, so nothing here is proven.'); } })
+      .catch(() => { if (active) { setProbeVerified(null); setProbeVerifiedNote('This gateway has not reported a successful read yet, so no setting here is proven.'); } });
+    return () => { active = false; };
+  }, [step, session?.gateway_id]);
   const [previewLive,setPreviewLive]=useState(false),[previewError,setPreviewError]=useState('');
   const [preview, setPreview] = useState<PreviewPoint[]>([]);
   const [msg, setMsg] = useState('');
@@ -196,6 +211,8 @@ export default function Onboarding() {
   async function runProbe(e: React.FormEvent) {
     e.preventDefault(); setMsg('');
     if (resumeId && !resumeProbeReviewed) { setMsg('Review and confirm the probe settings before sending a test.'); return; }
+    if (review.missing.length) { setMsg(`Fill ${review.missing.join(', ')} before sending a test.`); return; }
+    if (review.unproven.length && !probeConfirmed) { setMsg('Confirm the settings that no read on this gateway has proven before sending a test.'); return; }
     try {
       await api(`/v1/commissioning/sessions/${session!.session_id}/port-test`, {
         method: 'POST', body: JSON.stringify({ ...probe, baud: +probe.baud, data_bits: +probe.data_bits, stop_bits: +probe.stop_bits, address: +probe.address, func: +probe.func, register: +probe.register, count: +probe.count, timeout_ms: +probe.timeout_ms })
@@ -324,7 +341,13 @@ export default function Onboarding() {
       {step === 3 && (
         <div>
           <h2>Port test (read-only)</h2><p>A port test is optional. If you already checked the device in the edge explorer, disconnect its temporary connection before applying a saved source that uses the same port. Preview only checks readings; it sends no device probe.</p><button type="button" className="ghost" onClick={()=>setStep(4)}>Check live source readings without a probe</button>
-          {resumeId && <div className="card"><p>{session?.port_test?.config ? 'Your last requested probe settings are restored. They are not proof of a successful reading.' : 'No saved probe request was found. These are example test settings, not your saved gateway configuration.'} Confirm the port, serial settings, slave address, register and word order against your working device before sending a test. Loading this page sends no probe.</p><label><input type="checkbox" style={{width:"auto",marginRight:8,boxShadow:"none"}} checked={resumeProbeReviewed} onChange={e => setResumeProbeReviewed(e.target.checked)} /> I reviewed the probe settings for this device.</label></div>}
+          <div className="card" aria-label="What this form knows">
+            <p role="status">{review.headline}</p>
+            {probeVerifiedNote && <p className="muted">{probeVerifiedNote}</p>}
+            <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>{review.fields.map(f => `${f.label}: ${f.provenance === 'proven' ? 'proven' : f.provenance === 'missing' ? 'not filled in' : 'your value, not proven'}`).join(' · ')}</p>
+          </div>
+          <SerialPortPicker gateway={session!.gateway_id} value={probe.port} onChange={port => setProbe(pr => ({ ...pr, port }))} />
+          {resumeId && <div className="card"><p>{session?.port_test?.config ? 'Your last requested probe settings are restored. They are not proof of a successful reading.' : 'No saved probe request was found, so nothing is filled in. Enter the port, serial settings, slave address and register from your working device.'} Loading this page sends no probe.</p><label><input type="checkbox" style={{width:"auto",marginRight:8,boxShadow:"none"}} checked={resumeProbeReviewed} onChange={e => setResumeProbeReviewed(e.target.checked)} /> I reviewed the probe settings for this device.</label></div>}
           {(isNet || driver === 'serial-json') && (
             <div className="card" style={{ marginBottom: 16 }}>
               <p className="muted">This form tests Modbus RTU registers. For {driver || 'this'} sources, review and Apply the saved settings, then check live preview. Merely saving or downloading a config does not start source polling.</p>
@@ -332,22 +355,22 @@ export default function Onboarding() {
             </div>
           )}
           <form onSubmit={runProbe} className="grid2">
-            <label>Port</label><input value={probe.port} onChange={e => setProbe({ ...probe, port: e.target.value })} />
-            <label>Baud</label><input type="number" value={probe.baud} onChange={e => setProbe({ ...probe, baud: +e.target.value })} />
-            <label>Data bits</label><input type="number" value={probe.data_bits} onChange={e => setProbe({ ...probe, data_bits: +e.target.value })} />
-            <label>Stop bits</label><input type="number" value={probe.stop_bits} onChange={e => setProbe({ ...probe, stop_bits: +e.target.value })} />
+            <label>Port</label><input aria-label="Probe port" value={probe.port} placeholder="Choose from the list above, or type it" onChange={e => setProbe({ ...probe, port: e.target.value })} />
+            <label>Baud</label><input type="number" value={probe.baud} onChange={e => setProbe({ ...probe, baud: e.target.value === '' ? '' : +e.target.value })} />
+            <label>Data bits</label><input type="number" value={probe.data_bits} onChange={e => setProbe({ ...probe, data_bits: e.target.value === '' ? '' : +e.target.value })} />
+            <label>Stop bits</label><input type="number" value={probe.stop_bits} onChange={e => setProbe({ ...probe, stop_bits: e.target.value === '' ? '' : +e.target.value })} />
             <label>Parity</label>
             <select value={probe.parity} onChange={e => setProbe({ ...probe, parity: e.target.value })}>
               <option>none</option><option>odd</option><option>even</option>
             </select>
-            <label>Modbus address</label><input type="number" min={1} max={247} value={probe.address} onChange={e => setProbe({ ...probe, address: +e.target.value })} />
+            <label>Modbus address</label><input type="number" min={1} max={247} value={probe.address} onChange={e => setProbe({ ...probe, address: e.target.value === '' ? '' : +e.target.value })} />
             <label>Function</label>
             <select value={probe.func} onChange={e => setProbe({ ...probe, func: +e.target.value })}>
               <option value={1}>1 coils</option><option value={2}>2 discrete</option>
               <option value={3}>3 holding</option><option value={4}>4 input</option>
             </select>
-            <label>Register</label><input type="number" min={0} max={65535} value={probe.register} onChange={e => setProbe({ ...probe, register: +e.target.value })} />
-            <label>Count</label><input type="number" min={1} max={32} value={probe.count} onChange={e => setProbe({ ...probe, count: +e.target.value })} />
+            <label>Register</label><input type="number" min={0} max={65535} value={probe.register} onChange={e => setProbe({ ...probe, register: e.target.value === '' ? '' : +e.target.value })} />
+            <label>Count</label><input type="number" min={1} max={32} value={probe.count} onChange={e => setProbe({ ...probe, count: e.target.value === '' ? '' : +e.target.value })} />
             <label>Type</label>
             <select value={probe.type} onChange={e => setProbe({ ...probe, type: e.target.value })}>
               <option>u16</option><option>i16</option><option>u32</option><option>i32</option><option>f32</option><option>bool</option>
@@ -356,7 +379,11 @@ export default function Onboarding() {
             <select value={probe.word_order} onChange={e => setProbe({ ...probe, word_order: e.target.value })}>
               <option>abcd</option><option>badc</option><option>cdab</option><option>dcba</option>
             </select>
-            <div style={{ marginTop: 16 }}><button type="submit" disabled={!!resumeId && !resumeProbeReviewed}>Send probe</button></div>
+            {review.unproven.length > 0 && (
+              <label style={{ gridColumn: '1 / -1' }}><input type="checkbox" style={{width:"auto",marginRight:8,boxShadow:"none"}} checked={probeConfirmed} onChange={e => setProbeConfirmed(e.target.checked)} /> These settings are what the meter label or manual states. No read on this gateway has proven them.</label>
+            )}
+            {review.missing.length > 0 && <p role="status" style={{ gridColumn: '1 / -1' }} className="muted">Still to fill in: {review.missing.join(', ')}.</p>}
+            <div style={{ marginTop: 16 }}><button type="submit" disabled={!review.canSend || (!!resumeId && !resumeProbeReviewed)}>Send probe</button></div>
           </form>
           {result && (
             <div className={result.ok ? 'ok-box' : 'err-box'}>
