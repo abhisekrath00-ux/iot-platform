@@ -93,7 +93,7 @@ func run(ctx context.Context, args []string, input io.Reader, output io.Writer) 
 	if err != nil {
 		return err
 	}
-	if after.Status != "exact_reviewed_additive_93" {
+	if after.Status != "exact_reviewed_additive_94" {
 		return fmt.Errorf("schema commit requires explicit inspection; no runtime acceptance proved")
 	}
 	return json.NewEncoder(output).Encode(after)

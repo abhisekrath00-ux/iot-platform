@@ -100,10 +100,10 @@ func Inspect(ctx context.Context, pool *pgxpool.Pool, dir string) (Inspection, e
 		// Release the migration lock/connection before the exact93 inspector takes it.
 		rollback(tx)
 		core, e := setupbootstrap.InspectReviewed(ctx, pool, dir)
-		if e != nil || core.Status != "exact_reviewed_additive_93" {
+		if e != nil || core.Status != "exact_reviewed_additive_94" {
 			return Inspection{}, fmt.Errorf("exact reviewed93 core required")
 		}
-		return Inspection{Version: 1, Status: "processing_v1_absent_core93"}, nil
+		return Inspection{Version: 1, Status: "processing_v1_absent_core94"}, nil
 	}
 	if err = inspect94(ctx, tx, dir); err != nil {
 		return Inspection{}, err

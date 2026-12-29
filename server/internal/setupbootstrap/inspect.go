@@ -109,7 +109,7 @@ func InspectReviewed(ctx context.Context, pool *pgxpool.Pool, dir string) (Inspe
 	if err = json.Unmarshal(reviewedShapeJSON, &expected); err != nil || !reflect.DeepEqual(actual, expected) {
 		return Inspection{}, fmt.Errorf("reviewed additive schema shape differs; keep deployment blocked")
 	}
-	return Inspection{Version: 1, Status: "exact_reviewed_additive_93"}, nil
+	return Inspection{Version: 1, Status: "exact_reviewed_additive_94"}, nil
 }
 
 // Inspect93Objects verifies only the existing reviewed93 additions on the

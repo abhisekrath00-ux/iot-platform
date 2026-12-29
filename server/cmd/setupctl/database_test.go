@@ -84,11 +84,11 @@ func TestOperatorInspectsWithoutMutationAndRefusesLiveClientsBeforeReviewedApply
 	}
 	p.Close()
 	output.Reset()
-	if e = run(ctx, []string{"apply-reviewed"}, strings.NewReader(ack), output); e != nil || !strings.Contains(output.String(), "exact_reviewed_additive_93") {
+	if e = run(ctx, []string{"apply-reviewed"}, strings.NewReader(ack), output); e != nil || !strings.Contains(output.String(), "exact_reviewed_additive_94") {
 		t.Fatalf("apply: %s %v", output, e)
 	}
 	output.Reset()
-	if e = run(ctx, []string{"inspect-reviewed"}, strings.NewReader(""), output); e != nil || !strings.Contains(output.String(), "exact_reviewed_additive_93") {
+	if e = run(ctx, []string{"inspect-reviewed"}, strings.NewReader(""), output); e != nil || !strings.Contains(output.String(), "exact_reviewed_additive_94") {
 		t.Fatalf("after: %s %v", output, e)
 	}
 }
@@ -149,10 +149,10 @@ func TestReviewedApplyOnAlreadyRecordedLedgerIsAcknowledgedNoOp(t *testing.T) {
 	p.Close()
 	ack := `{"version":1,"scope":"application_bootstrap","writers_stopped":true,"backup_verified":true}`
 	output := &bytes.Buffer{}
-	if e = run(ctx, []string{"apply-reviewed"}, strings.NewReader(ack), output); e != nil || !strings.Contains(output.String(), "exact_reviewed_additive_93") {
+	if e = run(ctx, []string{"apply-reviewed"}, strings.NewReader(ack), output); e != nil || !strings.Contains(output.String(), "exact_reviewed_additive_94") {
 		t.Fatalf("first apply: %s %v", output, e)
 	}
-	// Record the reviewed 93 ledger and a retained application row before the
+	// Record the reviewed 94 ledger and a retained application row before the
 	// repeat apply; the repeat must not replay, skip or rewrite any of it.
 	p2, e := pgxpool.New(ctx, parsed.String())
 	if e != nil {
@@ -171,7 +171,7 @@ func TestReviewedApplyOnAlreadyRecordedLedgerIsAcknowledgedNoOp(t *testing.T) {
 		recorded = append(recorded, filename)
 	}
 	rows.Close()
-	if e = rows.Err(); e != nil || len(recorded) != 93 {
+	if e = rows.Err(); e != nil || len(recorded) != 94 {
 		t.Fatalf("recorded ledger: %d %v", len(recorded), e)
 	}
 	if _, e = p2.Exec(ctx, "INSERT INTO tenants (id, name) VALUES ('setupctl_repeat_retained', 'retained marker')"); e != nil {
@@ -185,9 +185,9 @@ func TestReviewedApplyOnAlreadyRecordedLedgerIsAcknowledgedNoOp(t *testing.T) {
 		t.Fatalf("unacknowledged repeat apply was not refused: %v", e)
 	}
 	// The acknowledged repeat apply is a verified no-op: ApplyReviewed records
-	// nothing new, and inspection still proves the exact reviewed 93 ledger.
+	// nothing new, and inspection still proves the exact reviewed 94 ledger.
 	output.Reset()
-	if e = run(ctx, []string{"apply-reviewed"}, strings.NewReader(ack), output); e != nil || !strings.Contains(output.String(), "exact_reviewed_additive_93") {
+	if e = run(ctx, []string{"apply-reviewed"}, strings.NewReader(ack), output); e != nil || !strings.Contains(output.String(), "exact_reviewed_additive_94") {
 		t.Fatalf("repeat apply: %s %v", output, e)
 	}
 	p3, e := pgxpool.New(ctx, parsed.String())
@@ -211,7 +211,7 @@ func TestReviewedApplyOnAlreadyRecordedLedgerIsAcknowledgedNoOp(t *testing.T) {
 	if e = rows.Err(); e != nil {
 		t.Fatal(e)
 	}
-	if len(after) != 93 {
+	if len(after) != 94 {
 		t.Fatalf("repeat apply changed ledger size: %d", len(after))
 	}
 	for i := range recorded {

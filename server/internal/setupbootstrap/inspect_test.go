@@ -20,7 +20,7 @@ func TestReadOnlyInspectionChecksReviewedAdditionsNotOnlyLedgerCount(t *testing.
 				t.Fatal(e)
 			}
 			after, e := InspectReviewed(ctx, p, sourceDir())
-			if e != nil || after.Status != "exact_reviewed_additive_93" || after.RuntimeAccepted {
+			if e != nil || after.Status != "exact_reviewed_additive_94" || after.RuntimeAccepted {
 				t.Fatalf("additive %+v %v", after, e)
 			}
 			sql := map[string]string{
@@ -105,7 +105,7 @@ func TestInspectionAfterContendedMigratorSeesItsCommittedSchema(t *testing.T) {
 	}
 	select {
 	case result := <-done:
-		if result.err != nil || result.value.Status != "exact_reviewed_additive_93" {
+		if result.err != nil || result.value.Status != "exact_reviewed_additive_94" {
 			t.Fatalf("stale post-lock snapshot: %+v %v", result.value, result.err)
 		}
 	case <-time.After(10 * time.Second):

@@ -86,7 +86,7 @@ func TestStagedInstallRetainsCoreAndOldOperatorRefuses94(t *testing.T) {
 	p := db(t)
 	ctx := t.Context()
 	v, err := Inspect(ctx, p, coreDir())
-	if err != nil || v.Status != "processing_v1_absent_core93" {
+	if err != nil || v.Status != "processing_v1_absent_core94" {
 		t.Fatal(v, err)
 	}
 	v, err = Apply(ctx, p, coreDir())
@@ -126,7 +126,7 @@ func TestStagedLedgerFaultRollsBackAllDDL(t *testing.T) {
 	if _, err := Apply(ctx, p, coreDir()); err == nil {
 		t.Fatal("ledger fault accepted")
 	}
-	assertRetained(t, p, 93)
+	assertRetained(t, p, 94)
 	var o *string
 	if err := p.QueryRow(ctx, "SELECT to_regclass('ingest_processing_v1')::text").Scan(&o); err != nil || o != nil {
 		t.Fatal(o, err)
@@ -184,11 +184,11 @@ func TestStagedRefusesConcurrentClientAndCancellation(t *testing.T) {
 		t.Fatal("other client accepted")
 	}
 	other.Close(ctx)
-	assertRetained(t, p, 93)
+	assertRetained(t, p, 94)
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, err = Apply(cancelled, p, coreDir()); err == nil {
 		t.Fatal("cancelled apply accepted")
 	}
-	assertRetained(t, p, 93)
+	assertRetained(t, p, 94)
 }

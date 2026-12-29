@@ -92,5 +92,5 @@
   "0091_edge_identity_migrations.sql": "21ea83906139a08bd25a7af7e6303a599eefd7ed12206553686d18a637d91e2b",
   "0092_edge_serial_port_inventory.sql": "287fa7cfd4e0de66d49b72e35303e824379066ef8b03619ffe059c88ec7aaf3b",
   "0093_edge_pairing_proofs.sql": "371ae3bbfd12bd5606b65bcb6473ddc235c383ea0bfd1f9c98509a58ded06384",
-  "0094_edge_verified_connection.sql": "d43a4b8e40dd2746ef132750d1abd2f0f95022767b2590411d188738d07d455f"
+  "0096_edge_verified_connection.sql": "d43a4b8e40dd2746ef132750d1abd2f0f95022767b2590411d188738d07d455f"
 }
