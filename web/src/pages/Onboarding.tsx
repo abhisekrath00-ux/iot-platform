@@ -1,4 +1,5 @@
 import ExplorerTemplateImport from '../components/ExplorerTemplateImport';
+import { prefillFromVerified, VerifiedConnection } from '../lib/verifiedConnection';
 import MapRegisters from '../components/MapRegisters';
 import SerialPortPicker from '../components/SerialPortPicker';
 import SecurePairing from '../components/SecurePairing';
@@ -59,6 +60,20 @@ export default function Onboarding() {
   const [deviceName, setDeviceName] = useState('');
   const [probe, setProbe] = useState<ProbeSettings>({ port: '/dev/ttyUSB0', baud: 9600, data_bits: 8, stop_bits: 1, parity: 'none', address: 1, func: 3, register: 0, count: 2, type: 'f32', word_order: 'abcd', timeout_ms: 3000 });
   const [conn, setConn] = useState<Record<string, any>>({ port: '', baud: 9600, data_bits:8, stop_bits:1, parity:'none', address: '', host: '', net_port: 0, endpoint: 'opc.tcp://', interval_seconds: 10 }); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const [verifiedNote, setVerifiedNote] = useState('');
+  async function useVerifiedConnection() {
+    if (!session?.gateway_id) return;
+    try {
+      const v = await api<VerifiedConnection>(`/v1/gateways/${encodeURIComponent(session.gateway_id)}/verified-connection`);
+      const filled = prefillFromVerified(v, driver);
+      if ('error' in filled) { setVerifiedNote(filled.error); return; }
+      setConn(c => ({ ...c, ...filled.connection }));
+      setProbe(p => ({ ...p, ...filled.probe }));
+      setVerifiedNote(filled.note);
+    } catch (e) {
+      setVerifiedNote(`No verified connection from this gateway yet. Open the device explorer on that PC, connect to the meter and read it once, then report it. (${String(e)})`);
+    }
+  }
   const [previewLive,setPreviewLive]=useState(false),[previewError,setPreviewError]=useState('');
   const [preview, setPreview] = useState<PreviewPoint[]>([]);
   const [msg, setMsg] = useState('');
@@ -283,6 +298,10 @@ export default function Onboarding() {
                 <label>Stop bits</label><select value={conn.stop_bits} onChange={e=>setConn({...conn,stop_bits:+e.target.value})}><option>1</option><option>2</option></select>
                 {driver !== 'serial-json' && (<><label>Modbus address</label><input aria-label="Source unit address" required type="number" min={1} max={247} value={conn.address} onChange={e => setConn({ ...conn, address: +e.target.value })} /></>)}
               </>)}
+              {session?.gateway_id && <div style={{ marginTop: 8 }}>
+                <button type="button" className="ghost" onClick={useVerifiedConnection} aria-label="Use the connection just verified on this gateway">Use the connection just verified on this gateway</button>
+                {verifiedNote && <p className="muted" role="status" style={{ fontSize: 12, marginBottom: 0 }}>{verifiedNote}</p>}
+              </div>}
               <label>Poll interval (seconds)</label><input type="number" min={1} value={conn.interval_seconds} onChange={e => setConn({ ...conn, interval_seconds: +e.target.value })} />
             </>
           )}

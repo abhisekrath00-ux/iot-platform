@@ -238,3 +238,12 @@ func ReportSerialPorts(ctx context.Context, client *http.Client, server string, 
 	var out map[string]any
 	return migrationHTTP(ctx, client, server, id, "POST", "/v1/edge/self/serial-ports", map[string]any{"ports": ports}, &out)
 }
+
+// ReportVerifiedConnection sends the connection that an explorer read actually
+// answered on, and the register window it answered, so the dashboard can offer
+// it as a saved source instead of asking the person to retype it. It carries
+// only what the read proved; nothing here is guessed or defaulted.
+func ReportVerifiedConnection(ctx context.Context, client *http.Client, server string, id *claim.Identity, verified map[string]any) error {
+	var out map[string]any
+	return migrationHTTP(ctx, client, server, id, "POST", "/v1/edge/self/verified-connection", verified, &out)
+}

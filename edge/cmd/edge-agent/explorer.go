@@ -2,14 +2,18 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/abhisekrath00-ux/iot-platform/edge/internal/explorer"
+	"github.com/abhisekrath00-ux/iot-platform/edge/internal/paths"
 )
 
 var explorerDrivers = &explorer.Registry{}
@@ -40,6 +44,9 @@ func listenExplorer(parent context.Context, address string, registry *explorer.R
 		ln.Close()
 		return nil, err
 	}
+	// A read that answers is recorded so the dashboard can offer exactly that
+	// connection as a saved source. Nothing is recorded for a failed read.
+	h.Recorder = func(v explorer.Verified) { recordVerified(paths.Data(), v) }
 	ctx, cancel := context.WithCancel(parent)
 	registryDone := registry.EnableTemporary(ctx)
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
@@ -149,4 +156,22 @@ func startExplorerControl(ctx context.Context, dir, address string) {
 	}
 	go explorer.RunControl(ctx, dir, o.apply)
 	go func() { <-ctx.Done(); o.mu.Lock(); defer o.mu.Unlock(); o.closeLocked() }()
+}
+
+// recordVerified keeps the last read that actually answered, owner-only, so the
+// manager can report it. A write failure only costs the report; it never fails
+// the read the person is watching.
+func recordVerified(dir string, v explorer.Verified) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return
+	}
+	path := filepath.Join(dir, verifiedConnectionFile)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+	}
 }

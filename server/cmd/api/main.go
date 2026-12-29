@@ -396,6 +396,8 @@ func main() {
 	api.HandleFunc("GET /v1/edge/self/setup", s.edgeSelfSetup)
 	api.HandleFunc("POST /v1/edge/self/serial-ports", s.reportSerialPorts)
 	api.HandleFunc("GET /v1/gateways/{id}/serial-ports", s.getSerialPorts)
+	api.HandleFunc("POST /v1/edge/self/verified-connection", s.reportVerifiedConnection)
+	api.HandleFunc("GET /v1/gateways/{id}/verified-connection", s.getVerifiedConnection)
 	api.HandleFunc("POST /v1/edge/self/identity-migrations", s.requestIdentityMigration)
 	api.HandleFunc("GET /v1/edge/self/identity-migrations/{id}", s.getIdentityMigration)
 	api.HandleFunc("POST /v1/edge/self/identity-migrations/{id}/broker-proof", s.createPairingProof)

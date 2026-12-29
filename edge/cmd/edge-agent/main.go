@@ -92,6 +92,7 @@ func main() {
 	ignoreKey := flag.String("ignore", "", "mark an auto-detect proposal (key as printed by -discoveries) as ignored: it is never auto-added or sent to the server again; use -ignore-undo to reverse")
 	ignoreUndo := flag.Bool("ignore-undo", false, "with -ignore: put the proposal back to suggested")
 	reportPortsFlag := flag.Bool("report-serial-ports", false, "send OS serial port names to own dashboard; no ports are opened or probed")
+	reportVerifiedFlag := flag.Bool("report-verified-connection", false, "send the explorer connection that actually answered to own dashboard; refuses when no read has succeeded")
 	requestPairingFlag := flag.Bool("request-secure-pairing", false, "request administrator-approved certificate for the existing saved key")
 	finishPairingFlag := flag.Bool("finish-secure-pairing", false, "require a fresh server-observed own-gateway diagnostic broker proof, then install certificate files without replacing key/config")
 	recoverPairingFlag := flag.Bool("recover-secure-pairing", false, "restore an interrupted public-certificate install while the service is stopped")
@@ -208,6 +209,8 @@ func main() {
 		return
 	case *reportPortsFlag:
 		os.Exit(reportSetupPorts(*setupServer, *identityDir, os.Stdout))
+	case *reportVerifiedFlag:
+		os.Exit(reportVerifiedConnection(*setupServer, *identityDir, os.Stdout))
 	case *requestPairingFlag:
 		os.Exit(securePairing(false, *setupServer, *setupSerial, *identityDir, os.Stdout))
 	case *finishPairingFlag:

@@ -50,6 +50,27 @@ func (r Range) Validate() error {
 	return nil
 }
 
+// Verified is a connection plus the one read that answered on it. It is built
+// only after a successful bounded read, so nothing downstream can describe a
+// connection as proven when it has not been.
+type Verified struct {
+	Transport string    `json:"transport"`
+	Port      string    `json:"port,omitempty"`
+	Baud      int       `json:"baud,omitempty"`
+	DataBits  int       `json:"data_bits,omitempty"`
+	StopBits  int       `json:"stop_bits,omitempty"`
+	Parity    string    `json:"parity,omitempty"`
+	Host      string    `json:"host,omitempty"`
+	NetPort   int       `json:"net_port,omitempty"`
+	Unit      int       `json:"unit"`
+	Temporary bool      `json:"temporary"`
+	Function  int       `json:"function"`
+	Offset    int       `json:"offset"`
+	Count     int       `json:"count"`
+	Words     []uint16  `json:"words"`
+	At        time.Time `json:"at"`
+}
+
 // Source owns driver lifecycle and exclusive bus access. Read must never open
 // another handle to an already-owned port, queue behind a poll, retry, or write.
 // It must reject stale connection IDs and return at most one bounded response.
@@ -73,6 +94,10 @@ type Server struct {
 	host, origin, token string
 	source              Source
 	pending             sync.Mutex
+	// Recorder, when set, receives every read that actually answered. It is
+	// how a proven connection reaches the gateway's own report; nil means
+	// nothing is recorded and the explorer behaves exactly as before.
+	Recorder func(Verified)
 }
 
 // New refuses a hostname or wildcard bind: literal loopback plus an explicit
@@ -264,10 +289,55 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			res.Expired = errors.Is(err, ErrConnectionExpired)
 		} else {
 			res.Words = words
+			s.record(req, words, res.At)
 		}
 		h.Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(res)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// record hands a successful read to the recorder, if one is configured.
+func (s *Server) record(req Range, words []uint16, at time.Time) {
+	if s.Recorder == nil {
+		return
+	}
+	var conn Connection
+	var opened Connect
+	if r, ok := s.source.(interface {
+		Verified(string) (Connection, Connect, bool)
+	}); ok {
+		var found bool
+		conn, opened, found = r.Verified(req.Connection)
+		if !found {
+			return
+		}
+	} else {
+		for _, c := range s.source.Connections() {
+			if c.ID == req.Connection {
+				conn = c
+				break
+			}
+		}
+	}
+	v := Verified{Transport: conn.Transport, Unit: conn.Unit, Temporary: conn.Temporary,
+		Function: req.Function, Offset: req.Offset, Count: req.Count, Words: append([]uint16(nil), words...), At: at}
+	if conn.Transport == "rtu" {
+		v.Port = opened.Port
+		v.Baud = opened.Baud
+		v.DataBits = opened.DataBits
+		v.StopBits = opened.StopBits
+		v.Parity = opened.Parity
+		if v.Port == "" {
+			v.Port = conn.Endpoint
+		}
+	} else {
+		v.Host = opened.Host
+		v.NetPort = opened.NetPort
+		if v.Host == "" {
+			v.Host = conn.Endpoint
+		}
+	}
+	s.Recorder(v)
 }

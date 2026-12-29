@@ -73,3 +73,20 @@ func (r *Registry) Read(ctx context.Context, req Range) ([]uint16, error) {
 	}
 	return e.reader.ReadRange(ctx, req.Function, req.Offset, req.Count)
 }
+
+// Verified returns the connection an id names and, when it was opened from an
+// explorer request, the exact request that produced it. ok is false for a
+// connection that has expired or was removed, so a report can never describe a
+// connection that no longer exists.
+func (r *Registry) Verified(id string) (Connection, Connect, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	e, ok := r.entries[id]
+	if !ok {
+		return Connection{}, Connect{}, false
+	}
+	if e.temp == nil {
+		return e.info, Connect{}, true
+	}
+	return e.info, e.temp.connect, true
+}

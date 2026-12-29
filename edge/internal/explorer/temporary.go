@@ -57,6 +57,7 @@ func (c Connect) device() (config.Device, Connection, error) {
 type temporary struct {
 	close         func() error
 	created, last time.Time
+	connect       Connect
 }
 
 // EnableTemporary opts this registry into one temporary connection at a time.
@@ -131,7 +132,7 @@ func (r *Registry) OpenTemporary(ctx context.Context, c Connect) (Connection, er
 	info.ID = uuid.NewString()
 	now := time.Now()
 	info.ExpiresAt = now.Add(30 * time.Minute)
-	r.entries[info.ID] = entry{info: info, reader: reader, temp: &temporary{close: dvr.Close, created: now, last: now}}
+	r.entries[info.ID] = entry{info: info, reader: reader, temp: &temporary{close: dvr.Close, created: now, last: now, connect: c}}
 	return info, nil
 }
 func (r *Registry) DisconnectTemporary(id string) error {

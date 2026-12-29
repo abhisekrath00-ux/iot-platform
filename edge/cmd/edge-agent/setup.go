@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go.bug.st/serial"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/abhisekrath00-ux/iot-platform/edge/internal/claim"
@@ -107,6 +109,40 @@ func securePairing(finish bool, server, serial, dir string, out io.Writer) int {
 		return 1
 	}
 	fmt.Fprintln(out, "Certificate verified and installed after the server observed a fresh own-gateway broker proof. No device command or meter read was sent. Saved key, gateway identity and config retained. Connect / get config next; service remains stopped.")
+	return 0
+}
+
+// verifiedConnectionFile is written by the loopback explorer after a read that
+// actually answered. It holds only what that read proved.
+const verifiedConnectionFile = "explorer-verified.json"
+
+// reportVerifiedConnection sends the last proven explorer connection to this
+// gateway's dashboard. It refuses when no read has succeeded, so the dashboard
+// can never be offered a connection that was not verified.
+func reportVerifiedConnection(server, dir string, out io.Writer) int {
+	id, e := claim.LoadIdentity(dir)
+	if e != nil {
+		fmt.Fprintln(out, "Saved gateway identity unavailable; do not claim again.")
+		return 1
+	}
+	b, e := os.ReadFile(filepath.Join(dir, verifiedConnectionFile))
+	if e != nil {
+		fmt.Fprintln(out, "No verified connection to report yet. Open the device explorer, connect to the meter and read it once; the successful read is what gets reported.")
+		return 1
+	}
+	var v map[string]any
+	if e := json.Unmarshal(b, &v); e != nil || v["transport"] == nil {
+		fmt.Fprintln(out, "The saved verification record is unreadable; read the meter again in the explorer.")
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if e = setup.ReportVerifiedConnection(ctx, &http.Client{Timeout: 15 * time.Second}, server, id, v); e != nil {
+		fmt.Fprintln(out, e)
+		return 1
+	}
+	fmt.Fprintf(out, "Reported the connection that answered (%v, unit %v, registers %v+%v) to this gateway's dashboard. Only the read that succeeded is reported.\n",
+		v["transport"], v["unit"], v["offset"], v["count"])
 	return 0
 }
 
