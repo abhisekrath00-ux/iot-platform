@@ -149,11 +149,11 @@ func TestStagedPreviousCurrentPreviousAPIsAndOperator(t *testing.T) {
 	if !bytes.Contains(b, []byte(`"processing_enabled":false`)) || !bytes.Contains(b, []byte(`"runtime_accepted":false`)) {
 		t.Fatal("operator claimed activation", string(b))
 	}
-	assertRetained(t, p, 94)
+	assertRetained(t, p, 95)
 	launch(newAPI, newDir, "current-after94")
 	launch(oldAPI, oldDir, "previous-on94")
 	launch(newAPI, newDir, "current-again94")
-	assertRetained(t, p, 94)
+	assertRetained(t, p, 95)
 	var n int
 	if err = p.QueryRow(ctx, "SELECT count(*) FROM ingest_processing_v1").Scan(&n); err != nil || n != 0 {
 		t.Fatal("unexpected runtime processing", n, err)

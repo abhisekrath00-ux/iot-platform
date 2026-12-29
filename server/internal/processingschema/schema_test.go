@@ -93,7 +93,7 @@ func TestStagedInstallRetainsCoreAndOldOperatorRefuses94(t *testing.T) {
 	if err != nil || v.Status != "exact_staged_processing_v1_94" || v.RuntimeAccepted || v.ProcessingEnabled {
 		t.Fatal(v, err)
 	}
-	assertRetained(t, p, 94)
+	assertRetained(t, p, 95)
 	if _, err = setupbootstrap.InspectReviewed(ctx, p, coreDir()); err == nil {
 		t.Fatal("old exact93 inspector accepted94")
 	}
@@ -111,7 +111,7 @@ func TestStagedInstallRetainsCoreAndOldOperatorRefuses94(t *testing.T) {
 	if err = migrate.Apply(ctx, p, coreDir()); err != nil {
 		t.Fatal(err)
 	}
-	assertRetained(t, p, 94)
+	assertRetained(t, p, 95)
 	var n int
 	if err = p.QueryRow(ctx, "SELECT count(*) FROM ingest_processing_v1").Scan(&n); err != nil || n != 0 {
 		t.Fatal(n, err)
@@ -126,7 +126,7 @@ func TestStagedLedgerFaultRollsBackAllDDL(t *testing.T) {
 	if _, err := Apply(ctx, p, coreDir()); err == nil {
 		t.Fatal("ledger fault accepted")
 	}
-	assertRetained(t, p, 94)
+	assertRetained(t, p, 95)
 	var o *string
 	if err := p.QueryRow(ctx, "SELECT to_regclass('ingest_processing_v1')::text").Scan(&o); err != nil || o != nil {
 		t.Fatal(o, err)
@@ -184,11 +184,11 @@ func TestStagedRefusesConcurrentClientAndCancellation(t *testing.T) {
 		t.Fatal("other client accepted")
 	}
 	other.Close(ctx)
-	assertRetained(t, p, 94)
+	assertRetained(t, p, 95)
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, err = Apply(cancelled, p, coreDir()); err == nil {
 		t.Fatal("cancelled apply accepted")
 	}
-	assertRetained(t, p, 94)
+	assertRetained(t, p, 95)
 }
