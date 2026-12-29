@@ -195,7 +195,7 @@ func TestIntegrationAdmissionCandidate(t *testing.T) {
 		t.Fatal("missing table leaked row", n, err)
 	}
 	var applied int
-	if err = s.st.Pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&applied); err != nil || applied != 93 {
+	if err = s.st.Pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&applied); err != nil || applied != 94 {
 		t.Fatal("candidate changed migration ledger", applied, err)
 	}
 	t.Log(fmt.Sprintf("UNWIRED admission candidate: atomic reading+pending intent, exact replay/payload and tenant conflict, microsecond key, fresh-pool reopen,12concurrent one winner, second-write rollback, legacy refusal, raw-retention replay suppression, cancel and%d hard cap; migration93 unchanged. No MQTT/worker/effect recovery acceptance", ingestjournal.Capacity))

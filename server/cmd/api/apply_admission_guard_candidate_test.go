@@ -84,7 +84,7 @@ func insertApplyGuardRow(t *testing.T, s *server, tenant, id, status string) err
 func assertGuardLedger(t *testing.T, s *server) {
 	t.Helper()
 	var n int
-	if err := s.st.Pool.QueryRow(t.Context(), `SELECT count(*) FROM public.schema_migrations`).Scan(&n); err != nil || n != 93 {
+	if err := s.st.Pool.QueryRow(t.Context(), `SELECT count(*) FROM public.schema_migrations`).Scan(&n); err != nil || n != 94 {
 		t.Fatal("candidate changed migration ledger", n, err)
 	}
 }
@@ -285,7 +285,7 @@ func TestIntegrationApplyGuardCandidateConcurrentInsert(t *testing.T) {
 		t.Fatal("foreign gateway blocked", err)
 	}
 	assertGuardLedger(t, s)
-	t.Log("CANDIDATE_ONLY_PRIVATE_SCHEMA_12_CONCURRENT_INSERTS_ONE_WINNER_AND_DISTINCT_GATEWAY_ADMITTED; migration93 unchanged")
+	t.Log("CANDIDATE_ONLY_PRIVATE_SCHEMA_12_CONCURRENT_INSERTS_ONE_WINNER_AND_DISTINCT_GATEWAY_ADMITTED; migration94 unchanged")
 }
 
 func TestIntegrationApplyGuardCandidateAbsentAndRemovedBaseline(t *testing.T) {
@@ -317,7 +317,7 @@ func TestIntegrationApplyGuardCandidateAbsentAndRemovedBaseline(t *testing.T) {
 				t.Fatal("expected OPEN baseline not reproduced", seen.Code, seen.Body.String(), next.Code, calls.Load())
 			}
 			assertGuardLedger(t, s)
-			t.Logf("OPEN_GAP_%s_KNOWN_PUBLICATION_EXPIRES_REARMS_TWO_FAKE_ACCEPTANCES; same migration93 ledger does not establish guarded restore/rollback, no real delivery", mode)
+			t.Logf("OPEN_GAP_%s_KNOWN_PUBLICATION_EXPIRES_REARMS_TWO_FAKE_ACCEPTANCES; same migration94 ledger does not establish guarded restore/rollback, no real delivery", mode)
 		})
 	}
 }

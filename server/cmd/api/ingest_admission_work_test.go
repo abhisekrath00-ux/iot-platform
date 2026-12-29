@@ -198,7 +198,7 @@ func TestIntegrationAdmissionCandidateWorkStates(t *testing.T) {
 		t.Fatal("cancelled claim changed state", pending, err)
 	}
 	var n int
-	if err = s.st.Pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 93 {
+	if err = s.st.Pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 94 {
 		t.Fatal("ledger changed", n, err)
 	}
 	t.Log("UNWIRED one-attempt state model:12 concurrent claimers one winner,12 competing terminal checkpoints one winner, tenant/token/late callbacks fenced, both terminal states refuse rearm, replay and raw deletion preserve evidence; no expiry/takeover/executor or external effect")

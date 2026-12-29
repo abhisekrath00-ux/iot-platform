@@ -392,7 +392,7 @@ func TestIntegrationAdmissionCandidateProcessCrash(t *testing.T) {
 	})
 
 	var ledger int
-	if err := s.st.Pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&ledger); err != nil || ledger != 93 {
+	if err := s.st.Pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&ledger); err != nil || ledger != 94 {
 		t.Fatal("candidate changed migration ledger", ledger, err)
 	}
 }
