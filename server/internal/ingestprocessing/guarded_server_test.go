@@ -53,7 +53,7 @@ func TestGuardedServerExact95AndEveryBindingBeforeReturn(t *testing.T) {
 			t.Fatal(s, err)
 		}
 		var n int
-		if err := x.Pool.QueryRow(t.Context(), "SELECT count(*) FROM schema_migrations").Scan(&n); err != nil || n != 94 {
+		if err := x.Pool.QueryRow(t.Context(), "SELECT count(*) FROM schema_migrations").Scan(&n); err != nil || n != 95 {
 			t.Fatal("preflight migrated", n, err)
 		}
 	})

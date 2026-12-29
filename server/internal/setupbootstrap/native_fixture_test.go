@@ -69,7 +69,7 @@ INSERT INTO points(id,device_id,unit,min_value,max_value)VALUES('write-voltage',
 		}
 		fmt.Println("HEXTHINGS_SCHEMA=" + string(raw))
 	case "rows":
-		assertRows(t, p, 93)
+		assertRows(t, p, 94)
 		for _, check := range []struct{ query, want string }{
 			{`SELECT points::text FROM device_profiles WHERE id='retain-profile'`, `[{"id":"voltage","address":42,"type":"u16","scale":1,"min":0,"max":500}]`},
 			{`SELECT config::text FROM devices WHERE id='retain-device'`, `{"port":"unchanged","slave_id":11,"device_profile_id":"retain-profile","connection":{"port":"COM7","slave_id":11,"baud":9600,"parity":"E","stop_bits":1}}`},

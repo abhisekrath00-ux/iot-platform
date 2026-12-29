@@ -25,7 +25,7 @@ var reviewedJSON []byte
 
 const lockID int64 = 0x4845584D4F4E // same migration lock as ordinary API startup
 
-var added = []string{"0090_profile_connection_defaults.sql", "0091_edge_identity_migrations.sql", "0092_edge_serial_port_inventory.sql", "0093_edge_pairing_proofs.sql"}
+var added = []string{"0090_profile_connection_defaults.sql", "0091_edge_identity_migrations.sql", "0092_edge_serial_port_inventory.sql", "0093_edge_pairing_proofs.sql", "0096_edge_verified_connection.sql"}
 
 type Result struct {
 	Status  string
@@ -72,7 +72,7 @@ func catalog(dir string) (map[string][]byte, error) {
 	return result, nil
 }
 
-// ApplyReviewed applies only the four reviewed additive files to an exact
+// ApplyReviewed applies only the five reviewed additive files to an exact
 // 0001-0089 ledger. It does not create a missing ledger, run arbitrary SQL files,
 // update applications, export ACLs or restore DB data. All four files and their
 // ledger rows share one transaction, unlike ordinary startup's per-file loop.
@@ -142,7 +142,7 @@ func ApplyReviewed(ctx context.Context, pool *pgxpool.Pool, dir string) (Result,
 	}
 	// Refuse objects that IF NOT EXISTS would otherwise silently accept without
 	// proving their shape. These are additions, never replacements or repairs.
-	for _, name := range []string{"edge_identity_migrations", "edge_serial_port_inventory", "edge_pairing_proofs"} {
+	for _, name := range []string{"edge_identity_migrations", "edge_serial_port_inventory", "edge_pairing_proofs", "edge_verified_connections"} {
 		var found *string
 		if err = tx.QueryRow(ctx, "SELECT to_regclass($1)::text", name).Scan(&found); err != nil || found != nil {
 			return Result{}, fmt.Errorf("unrecorded bootstrap object already exists; schema review required")

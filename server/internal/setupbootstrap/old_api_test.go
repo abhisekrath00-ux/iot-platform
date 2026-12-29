@@ -21,7 +21,7 @@ import (
 // The companion script builds the exact bfe5d89 source in a disposable tree.
 // This optional local test is not an owner deployment or complete compatibility
 // proof. It checks that the unchanged old API can boot/read retained identity,
-// profiles and source config after the four exact additive migrations.
+// profiles and source config after the five exact additive migrations.
 func TestOldAPIReadsRetainedDataAfterReviewedBootstrap(t *testing.T) {
 	binary, oldMigrations := os.Getenv("HEXTHINGS_BOOTSTRAP_OLD_API"), os.Getenv("HEXTHINGS_BOOTSTRAP_OLD_MIGRATIONS")
 	if binary == "" || oldMigrations == "" {
@@ -109,5 +109,5 @@ func TestOldAPIReadsRetainedDataAfterReviewedBootstrap(t *testing.T) {
 			t.Fatalf("old API retained-data read failed: path=%s status=%d", check.path, response.StatusCode)
 		}
 	}
-	assertRows(t, p, 93)
+	assertRows(t, p, 94)
 }

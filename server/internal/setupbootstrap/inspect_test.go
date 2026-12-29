@@ -39,7 +39,7 @@ func TestReadOnlyInspectionChecksReviewedAdditionsNotOnlyLedgerCount(t *testing.
 					t.Fatal("changed shape accepted from matching ledger")
 				}
 			}
-			assertRows(t, p, 93)
+			assertRows(t, p, 94)
 		})
 	}
 }

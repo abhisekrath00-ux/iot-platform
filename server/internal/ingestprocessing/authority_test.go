@@ -44,7 +44,7 @@ func TestDurableDenial95StrictSchema(t *testing.T) {
 		t.Fatal("blind reapply95 accepted")
 	}
 	var n int
-	if e := x.Pool.QueryRow(t.Context(), "SELECT count(*) FROM schema_migrations").Scan(&n); e != nil || n != 95 {
+	if e := x.Pool.QueryRow(t.Context(), "SELECT count(*) FROM schema_migrations").Scan(&n); e != nil || n != 96 {
 		t.Fatal(n, e)
 	}
 	exec(t, x.Pool, "ALTER TABLE admission_denied_leaf_v1 ADD COLUMN surprise text")
@@ -306,7 +306,7 @@ func TestDurableDenial95UnrecordedObjectAndMaintenanceRefusal(t *testing.T) {
 		t.Fatal("unrecorded object repaired")
 	}
 	var n int
-	if err := x.Pool.QueryRow(t.Context(), "SELECT count(*) FROM schema_migrations").Scan(&n); err != nil || n != 94 {
+	if err := x.Pool.QueryRow(t.Context(), "SELECT count(*) FROM schema_migrations").Scan(&n); err != nil || n != 95 {
 		t.Fatal(n, err)
 	}
 	exec(t, x.Pool, "DROP TABLE admission_denied_leaf_v1")
@@ -318,7 +318,7 @@ func TestDurableDenial95UnrecordedObjectAndMaintenanceRefusal(t *testing.T) {
 		t.Fatal("other active DB client accepted")
 	}
 	held.Release()
-	if err = x.Pool.QueryRow(t.Context(), "SELECT count(*) FROM schema_migrations").Scan(&n); err != nil || n != 94 {
+	if err = x.Pool.QueryRow(t.Context(), "SELECT count(*) FROM schema_migrations").Scan(&n); err != nil || n != 95 {
 		t.Fatal(n, err)
 	}
 }

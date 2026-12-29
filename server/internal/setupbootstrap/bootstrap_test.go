@@ -117,10 +117,10 @@ func TestReviewedBootstrapAtomicAndRetainsExistingIdentitySource(t *testing.T) {
 	applyBaseline(t, p)
 	assertRows(t, p, 89)
 	result, e := ApplyReviewed(context.Background(), p, sourceDir())
-	if e != nil || len(result.Applied) != 4 || result.RuntimeAccepted {
+	if e != nil || len(result.Applied) != 5 || result.RuntimeAccepted {
 		t.Fatalf("%+v %v", result, e)
 	}
-	assertRows(t, p, 93)
+	assertRows(t, p, 94)
 	var defaults string
 	if e = p.QueryRow(context.Background(), `SELECT connection_defaults::text FROM device_profiles WHERE id='retain-profile'`).Scan(&defaults); e != nil || defaults != "{}" {
 		t.Fatal(defaults, e)
@@ -129,7 +129,7 @@ func TestReviewedBootstrapAtomicAndRetainsExistingIdentitySource(t *testing.T) {
 	if e != nil || len(result.Applied) != 0 || result.RuntimeAccepted {
 		t.Fatalf("repeat %+v %v", result, e)
 	}
-	assertRows(t, p, 93)
+	assertRows(t, p, 94)
 }
 func TestRuntimeFailureRollsBackAllFourAdditionsAndLedgerTogether(t *testing.T) {
 	p := isolated(t)
@@ -149,7 +149,7 @@ func TestRuntimeFailureRollsBackAllFourAdditionsAndLedgerTogether(t *testing.T) 
 	}
 }
 func TestUnknownPartialMissingAndUnrecordedSchemaFailBeforeMutation(t *testing.T) {
-	for _, change := range []string{"missing", "unknown", "partial", "object", "column"} {
+	for _, change := range []string{"missing", "unknown", "partial", "object", "verified-object", "column"} {
 		t.Run(change, func(t *testing.T) {
 			p := isolated(t)
 			ctx := context.Background()
@@ -163,6 +163,11 @@ func TestUnknownPartialMissingAndUnrecordedSchemaFailBeforeMutation(t *testing.T
 				p.Exec(ctx, "INSERT INTO schema_migrations(filename) VALUES($1)", added[0])
 			case "object":
 				p.Exec(ctx, "CREATE TABLE edge_identity_migrations(unrelated int)")
+			case "verified-object":
+				// The reviewed set grew by one file, so its object must be refused
+				// too when it already exists without a ledger row. Proving the new
+				// addition did not widen what a bootstrap will accept.
+				p.Exec(ctx, "CREATE TABLE edge_verified_connections(unrelated int)")
 			case "column":
 				p.Exec(ctx, "ALTER TABLE device_profiles ADD COLUMN connection_defaults text")
 			}
@@ -205,5 +210,5 @@ func TestContendedSharedMigrationLockIsBoundedBeforeMutation(t *testing.T) {
 	if _, e = ApplyReviewed(ctx, p, sourceDir()); e != nil {
 		t.Fatal("fresh explicit retry after lock release", e)
 	}
-	assertRows(t, p, 93)
+	assertRows(t, p, 94)
 }
