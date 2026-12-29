@@ -332,7 +332,7 @@ export default function Onboarding() {
       {session && step >= 3 && (
         <div className="card" style={{ margin: '16px 0' }}>
           <details><summary>Advanced: import configuration manually</summary><h3>Manual configuration import</h3>
-          <p>Download this full gateway YAML, review the broker address/TLS and physical sensor settings, then import it in the installed edge manager. Choose boot startup if wanted and Start the service. Return here for the read-only port test and first live reading.</p>
+          <p>The normal path needs no file: applying the saved source from this page pushes the settings to the gateway. Use this block only to troubleshoot or for a gateway you manage by hand.</p><p>Download this full gateway YAML, review the broker address/TLS and physical sensor settings, then import it in the installed edge manager. Choose boot startup if wanted and Start the service. Return here for the read-only port test and first live reading.</p>
           <button type="button" onClick={() => download(`/v1/gateways/${session.gateway_id}/edge-config`, 'edge-agent.yaml').catch(e => setMsg(String(e)))}>Download edge-agent.yaml</button>
           <p className="muted">This download does not start the agent or change the server network. Re-download after adding devices. A loopback broker address is not a remote connection.</p></details>
         </div>

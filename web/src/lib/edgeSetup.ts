@@ -997,6 +997,7 @@ export function validateDevice(d: DeviceInput): string[] {
   if (d.link === 'rtu') {
     if (!d.port || !/^(COM\d{1,3}|\/dev\/[A-Za-z0-9._\/-]+)$/.test(d.port)) e.push('Serial port looks wrong (COM3 or /dev/ttyUSB0).');
     if (![1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].includes(d.baud ?? 0)) e.push('Pick a standard baud rate.');
+    if (!d.parity) e.push('Parity: choose none, even or odd - the device\'s setting, not an assumed default.');
     if (d.stopBits !== undefined && d.stopBits !== 1 && d.stopBits !== 2) e.push('Stop bits must be 1 or 2.');
   } else {
     if (!d.host || !/^[A-Za-z0-9.-]+$/.test(d.host)) e.push('Host or IP looks wrong.');

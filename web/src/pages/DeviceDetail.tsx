@@ -3,7 +3,8 @@ import { formatValue } from '../lib/format';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { api, LatestPoint } from '../lib/api';
+import { api, Device, LatestPoint } from '../lib/api';
+import { VerifiedConnection } from '../lib/verifiedConnection';
 import DeviceTwin, { Health } from '../components/DeviceTwin';
 import ForecastCard from '../components/ForecastCard';
 import DeviceAttributes, { AttrValue } from '../components/DeviceAttributes';
@@ -21,7 +22,8 @@ export default function DeviceDetail() {
   const [err, setErr] = useState('');
   const [health, setHealth] = useState<Health | null>(null);
   const [shadow, setShadow] = useState<{ reported: Record<string, { stale: boolean; age_seconds: number }>; attributes: Record<string, AttrValue> } | null>(null);
-  const [meta, setMeta] = useState<{ name: string; profile: string } | null>(null);
+  const [meta, setMeta] = useState<{ name: string; profile: string; gateway_id?: string } | null>(null);
+  const [proof, setProof] = useState<{ read: VerifiedConnection | null; note: string }>({ read: null, note: '' });
 
   useEffect(() => {
     if (!id) return;
@@ -29,7 +31,16 @@ export default function DeviceDetail() {
       .then(d => { setLatest(d); if (!point && d.length) setPoint(d[0].point_id); })
       .catch(e => setErr(String(e)));
     const loadHealth = () => api<Health>(`/v1/devices/${id}/health`).then(setHealth).catch(() => undefined);
-    api<{ id: string; name: string; profile: string }[]>(`/v1/devices?q=${encodeURIComponent(id)}`).then(d => { const m = d.find(x => x.id === id); if (m) setMeta(m); }).catch(() => undefined);
+    api<Device[]>(`/v1/devices?q=${encodeURIComponent(id)}`).then(d => {
+      const m = d.find(x => x.id === id); if (!m) return;
+      setMeta(m);
+      if (!m.gateway_id) { setProof({ read: null, note: 'This device has no gateway recorded, so no read can have proven its connection.' }); return; }
+      api<VerifiedConnection>(`/v1/gateways/${encodeURIComponent(m.gateway_id)}/verified-connection`)
+        .then(v => setProof(v && (v.transport === 'rtu' || v.transport === 'tcp')
+          ? { read: v, note: '' }
+          : { read: null, note: 'The gateway reported a connection that cannot be read as a verified read, so nothing is proven.' }))
+        .catch(() => setProof({ read: null, note: 'No successful read has been reported by this device\'s gateway, so its connection is not proven.' }));
+    }).catch(() => undefined);
     const loadShadow = () => api<NonNullable<typeof shadow>>(`/v1/devices/${id}/shadow`).then(setShadow).catch(() => undefined);
     load(); loadHealth(); loadShadow();
     const t = setInterval(() => { load(); loadHealth(); loadShadow(); }, 10000);
@@ -51,6 +62,17 @@ export default function DeviceDetail() {
       <h1>{meta?.name ?? `Device ${id}`}</h1>
       {err && <p className="muted">{err}</p>}
       <DeviceTwin name={meta?.name ?? String(id)} profile={meta?.profile} health={health} points={latest} />
+      <section className="card" aria-label="Connection provenance" style={{ marginBottom: 14 }}>
+        <b>Connection</b>
+        {proof.read ? (
+          <>
+            <p style={{ margin: '6px 0' }}>Proven by a read: the gateway reported a read that answered at {new Date(proof.read.verified_at ?? proof.read.at ?? Date.now()).toLocaleString()} on {proof.read.transport === 'rtu' ? `${proof.read.port}, ${proof.read.baud} baud ${proof.read.data_bits}${(proof.read.parity ?? '').charAt(0).toUpperCase()}${proof.read.stop_bits}` : `${proof.read.host}:${proof.read.net_port}`}, unit {proof.read.unit}.</p>
+            <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>That proves a read answered on those settings from this gateway. It does not prove the reading is calibrated, and it does not prove the saved settings of this particular device match it.</p>
+          </>
+        ) : (
+          <p className="muted" style={{ margin: '6px 0 0' }}>Not proven. {proof.note || 'No successful read has been reported by this device\'s gateway yet.'}</p>
+        )}
+      </section>
       <div className="cards">
         {latest.map(p => (
           <div className="card" key={p.point_id}>

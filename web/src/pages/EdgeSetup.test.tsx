@@ -42,13 +42,16 @@ test('picking a template presets its native connection; manual override survives
 test('factory serial hint shows vendor-stated settings, never silently replaces edited values, applies only on click', async () => {
   await act(async () => root.render(<MemoryRouter><EdgeSetup /></MemoryRouter>));
   await act(async () => {});
+  // before anything is touched the form says plainly what is missing and that nothing was read
+  expect(box.textContent).toContain('Nothing on this form has been read from the device');
+  expect(box.textContent).toContain('Still to choose from your device or its documentation');
   const tplSel = byOption('IME Conto D4-Pd');
   await setSel(tplSel, 'ime-conto-d4');
-  // form keeps the generic/user values - no silent replacement
+  // the form starts blank rather than with values it cannot prove, and keeps the installer's own values
   const baudSel = selects().find((s) => [...s.options].some((o) => o.textContent === '19200'))!;
-  expect(baudSel.value).toBe('9600');
+  expect(baudSel.value).toBe('');
   const paritySel = selects().find((s) => [...s.options].some((o) => o.textContent === 'even'))!;
-  expect(paritySel.value).toBe('none');
+  expect(paritySel.value).toBe('');
   // hint names the factory settings and offers an explicit apply
   const hint = [...box.querySelectorAll('p')].find((p) => p.textContent?.includes('factory serial settings'))!;
   expect(hint.textContent).toContain('19200 baud');
@@ -105,4 +108,24 @@ test('exact receipt is an explicit scoped read and never inferred from gateway s
  expect(box.textContent).toContain('Transport PEM SHA256');expect(box.textContent).toContain('not automatic event discovery');expect(box.textContent).toContain('never promotes gateway status');expect([...box.querySelectorAll('button')].find(b=>b.textContent==='Check exact event receipt')?.disabled).toBe(true);
  expect(vi.mocked(api).mock.calls.some(c=>c[0].startsWith('/v1/enrollment/commissioning/receipt'))).toBe(false);
  expect(box.textContent).not.toContain('Download and install the edge application');
+});
+
+test('validation is held until the first edit, and the YAML block stays closed while link settings are unproven', async () => {
+  await act(async () => root.render(<MemoryRouter><EdgeSetup /></MemoryRouter>));
+  await act(async () => {});
+  // no validation text before the installer has touched the form
+  expect(box.textContent).not.toContain('Parity: choose none, even or odd');
+  expect(box.textContent).not.toContain('Modbus address must be 1-247');
+  expect(box.textContent).toContain('Still to choose from your device or its documentation: port, baud, parity, Modbus address');
+  const yaml = Array.from(box.querySelectorAll('button')).find((b) => b.textContent === 'Download device settings (YAML)') as HTMLButtonElement;
+  expect(yaml.disabled).toBe(true);
+  // the paste path is demoted, not equal: it sits behind an advanced summary that says the normal path needs no file
+  expect(box.textContent).toContain('Advanced: download a settings file instead');
+  expect(box.textContent).toContain('The normal path needs no file');
+  // the first edit reveals the validation
+  const baud = selects().find((s) => [...s.options].some((o) => o.textContent === '19200'))!;
+  await setSel(baud, '9600');
+  expect(box.textContent).toContain('Parity: choose none, even or odd');
+  expect(box.textContent).toContain('Modbus address must be 1-247');
+  expect(yaml.disabled).toBe(true);
 });
