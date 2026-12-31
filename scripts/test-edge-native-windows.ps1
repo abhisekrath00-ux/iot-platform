@@ -113,7 +113,14 @@ devices: []
  $blocked=$false;try{Assert-ReadyConfig}catch{$blocked=$true};if(-not $blocked){throw 'Manager permitted Start during unresolved native upgrade'}
  $historicalSource='bfe5d89b46324a566fd089b6c83ab9c111dc9231'
  $historicalTree=Join-Path $env:RUNNER_TEMP 'edge-fixed-historical'
- git -C (Join-Path $PSScriptRoot '..') worktree add --detach $historicalTree $historicalSource
+ $repo=Join-Path $PSScriptRoot '..'
+ git -C $repo cat-file -e "$historicalSource^{commit}" 2>$null
+ if($LASTEXITCODE -ne 0){
+  # A shallow clone does not carry the fixed historical commit. Fetch exactly that
+  # commit once; if it still cannot be read, the historical proof is honestly unavailable.
+  git -C $repo fetch --depth=1 origin $historicalSource 2>$null
+ }
+ git -C $repo worktree add --detach $historicalTree $historicalSource
  if($LASTEXITCODE -ne 0){throw 'Fixed historical source is unavailable; historical native proof cannot be claimed'}
  try {
   Push-Location (Join-Path $historicalTree edge)

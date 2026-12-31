@@ -57,7 +57,14 @@ func TestRuntimeMappingRefusesUncheckedSourcesAndLocalSecrets(t *testing.T) {
 		})
 	}
 	m, err := build("devices: [{id: meter, profile: modbus-tcp, host: 192.0.2.1, interval: 100ms, points: [{id: power, register: 1, min: 0, max: 1000}]}]\n")
-	if err != nil || m.CanStart || !strings.Contains(m.ConfigYAML, "power") || strings.Contains(m.Unit, "[Install]") {
+	if runtime.GOOS == "windows" {
+		// The mapping emits a systemd unit with literal POSIX paths, so it is Linux-only by
+		// design. On Windows the same explicit read-only source must be refused rather than
+		// mapped, and that refusal is what this asserts on that platform.
+		if err == nil || m != (RuntimeMapping{}) || !strings.Contains(err.Error(), "literal canonical runtime paths required") {
+			t.Fatal("windows must fail closed instead of mapping a POSIX runtime", m, err)
+		}
+	} else if err != nil || m.CanStart || !strings.Contains(m.ConfigYAML, "power") || strings.Contains(m.Unit, "[Install]") {
 		t.Fatal("explicit read-only source mapping", m, err)
 	}
 }

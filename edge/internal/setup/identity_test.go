@@ -11,6 +11,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -56,7 +57,15 @@ func TestValidateIdentityRequiresMatchingTrustedCurrentPair(t *testing.T) {
 		t.Fatal(err)
 	}
 	mapping, err := BuildRuntimeMapping(serverConfig, &claim.Identity{GatewayID: "gateway"}, "serial", "tenant", dir, brokerPath, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})), "/opt/hexthings/edge-agent", "/etc/hexthings/runtime.yaml", "/var/lib/hexthings-runtime", "hexmon")
-	if err != nil || mapping.CanStart || !strings.Contains(mapping.Unit, "-identity-dir "+dir) || strings.Contains(mapping.Unit, "[Install]") || !strings.Contains(mapping.ConfigYAML, filepath.Join(dir, "identity.key")) {
+	if runtime.GOOS == "windows" {
+		// The runtime mapping produces a systemd unit from literal POSIX paths, which is
+		// Linux-only by design. On Windows the same accepted identity must still be refused
+		// here rather than mapped into a unit for a platform that has no systemd, so this
+		// asserts the fail-closed behaviour instead of skipping the check.
+		if err == nil || mapping != (RuntimeMapping{}) || !strings.Contains(err.Error(), "literal canonical runtime paths required") {
+			t.Fatal("windows must fail closed instead of mapping a POSIX runtime", err, mapping)
+		}
+	} else if err != nil || mapping.CanStart || !strings.Contains(mapping.Unit, "-identity-dir "+dir) || strings.Contains(mapping.Unit, "[Install]") || !strings.Contains(mapping.ConfigYAML, filepath.Join(dir, "identity.key")) {
 		t.Fatal("runtime mapping", err, mapping)
 	}
 	if _, err = BuildRuntimeMapping(serverConfig, &claim.Identity{GatewayID: "gateway"}, "serial", "tenant", dir, brokerPath, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})), "/opt/hexthings/edge%agent", "/etc/hexthings/runtime.yaml", "/var/lib/hexthings-runtime", "root"); err == nil {

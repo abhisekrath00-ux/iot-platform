@@ -59,7 +59,7 @@ class Tests(unittest.TestCase):
                 data={'version':1,'activates_deployment':False,'protocols':sorted(m.REQUIRED_PROTOCOLS)}
                 if alter=='bad_capability':data['activates_deployment']=True
             elif argv[-1]=='setup-readiness':
-                data={'version':1,'deployment_approved':False,'status':'migration_ledger_current','applied_count':93,'packaged_count':93,'pending_migrations':[],'unknown_migrations':[]}
+                data={'version':1,'deployment_approved':False,'status':'migration_ledger_current','applied_count':94,'packaged_count':94,'pending_migrations':[],'unknown_migrations':[]}
                 if alter=='pending':data.update(status='application_bootstrap_required',applied_count=92,pending_migrations=['0093_fixture.sql'])
                 if alter=='contradiction':data['pending_migrations']=['changed.sql']
             else:raise AssertionError('Unexpected effect '+str(argv))

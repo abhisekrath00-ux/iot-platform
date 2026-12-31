@@ -55,9 +55,17 @@ def pair(previous, candidate, current_images, proposed_images):
             'disabled_profiles': disabled}
 
 
+# Reviewed additive statuses. 94 is current: the reviewed baseline grew by the
+# verified-connection migration (0096). 93 stays accepted so an installation that
+# has not taken that migration yet can still activate; the window closes by itself
+# as installations apply it. Anything else remains unknown and fails closed.
+REVIEWED_ADDITIVE = ('exact_reviewed_additive_93', 'exact_reviewed_additive_94')
+REVIEWED_BASELINE = 'exact_reviewed_baseline_89'
+
+
 def check_schema(value):
     if (not isinstance(value, dict) or value.get('version') != 1
-            or value.get('status') not in {'exact_reviewed_baseline_89', 'exact_reviewed_additive_93'}
+            or value.get('status') not in {REVIEWED_BASELINE, *REVIEWED_ADDITIVE}
             or value.get('runtime_accepted') is not False):
         raise ValueError('Schema result is unknown or partial; keep writers stopped for explicit recovery.')
     return value['status']
@@ -100,7 +108,7 @@ class ApplicationTransaction:
             value = self.journal.record_schema_attempt(ADDED)
             self.effects.apply_reviewed_schema(value)
             schema = self.effects.inspect_reviewed_schema(value)
-            if check_schema(schema) != 'exact_reviewed_additive_93':
+            if check_schema(schema) not in REVIEWED_ADDITIVE:
                 raise ValueError('Reviewed additive schema not committed; no candidate started.')
             value = self.journal.record_schema_result(schema)
             self.effects.start_candidate(value)
@@ -139,7 +147,7 @@ class ApplicationTransaction:
             self.effects.stop_candidate(value)
             self.effects.verify_writers_stopped(value)
             schema = check_schema(self.effects.inspect_reviewed_schema(value))
-            if schema == 'exact_reviewed_additive_93':
+            if schema in REVIEWED_ADDITIVE:
                 self.effects.verify_previous_schema_compatibility(value)
             self.effects.restore_previous(value)
             self.effects.accept(value, 'previous')

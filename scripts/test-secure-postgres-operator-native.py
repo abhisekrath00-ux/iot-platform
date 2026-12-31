@@ -119,7 +119,7 @@ def prove(container,fixture_root,project,image):
                 freshbarrier.enter(recovery=True)
                 fresh=operator.LocalOperator(journal,catalog,image,freshbarrier.check)
                 after=fresh({},'inspect-reviewed')
-                if after['status']!='exact_reviewed_additive_93':raise ValueError('Fresh local setupctl did not see committed reviewed schema.')
+                if after['status']!='exact_reviewed_additive_94':raise ValueError('Fresh local setupctl did not see committed reviewed schema.')
                 if local('SELECT n FROM operator_retained')!='93':raise ValueError('Post-backup retained row lost.')
                 if local("SELECT serial FROM gateways WHERE id='retain-gw'")!='KEEP-SERIAL':raise ValueError('Cloned retained gateway identity lost.')
                 fresh.cleanup()
