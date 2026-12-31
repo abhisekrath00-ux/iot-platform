@@ -11,13 +11,18 @@
 #   bash scripts/setup.sh logs [service]   follow logs (Ctrl-C stops following)
 #   bash scripts/setup.sh backup | verify FILE | restore FILE | upgrade
 #   bash scripts/setup.sh start | stop | restart | doctor | open | version | ai [status|start|stop]
+#   bash scripts/setup.sh secure-readiness PROJECT  read-only application/schema/writer check
+#   bash scripts/setup.sh secure-recovery-review  read-only interrupted-setup review
+#   bash scripts/setup.sh secure-update-review PROJECT RECEIPT  read-only prepared update review
+#   bash scripts/setup.sh secure-update-prepare PROJECT IMAGE BUNDLE  private plan only, no update
+#   bash scripts/setup.sh secure-update-apply PROJECT RECEIPT  apply/recover a reviewed update; disables legacy Upgrade
 #   bash scripts/setup.sh cluster [host]   Patroni view: leader, replicas, lag (HA installs; host defaults to $HEXTHINGS_NODE or localhost)
 # Menu keys: up/down or j/k, Enter, number keys, q. Works without colour (NO_COLOR), on narrow terminals,
 # and without a terminal (subcommands only; the menu refuses with a usage line).
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(cd "$here/.." && pwd)"
 cd "$root"
-usage() { sed -n 2,18p "$0"; }
+usage() { sed -n 2,19p "$0"; }
 if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then usage; exit 0; fi
 LOG=/dev/null
 # shellcheck source=hx-ui.sh
@@ -34,7 +39,12 @@ need_docker() {
   else echo "  Docker is not available here (not installed, not running, or not allowed for this user). Try: sudo systemctl start docker"; fi
   return 1
 }
-compose() { docker compose "$@"; }
+compose() {
+  if [ -e "$root/.secure-deployment" ] || [ -L "$root/.secure-deployment" ]; then
+    [ -f "$here/selected-compose.py" ] && command -v python3 >/dev/null 2>&1 || { echo "Secure deployment selector unavailable; refusing lab fallback." >&2;return 1; }
+    python3 "$here/selected-compose.py" "$root" "$@"
+  else docker compose "$@";fi
+}
 
 probe_http() { # probe_http name url -> prints a row, returns 0 when healthy
   local name=$1 url=$2 out code t
@@ -49,6 +59,11 @@ probe_tcp() { # probe_tcp name host port
   printf '  %s %-10s DOWN      %s:%s\n' "$(dot_bad)" "$1" "$2" "$3"; return 1
 }
 cmd_health() {
+  if [ -e "$root/.secure-deployment" ] || [ -L "$root/.secure-deployment" ]; then
+    echo "Secure deployment health requires verified HTTPS/MQTT acceptance; legacy loopback probes cannot prove it. No fallback or service change."
+    compose ps || return 1
+    return 1
+  fi
   local bad=0
   echo ""; printf '  %sHealth%s\n\n' "$B" "$N"
   probe_http api "http://${HEXTHINGS_HOST:-localhost}:8000/healthz" || bad=1
@@ -75,6 +90,7 @@ cmd_status() {
     else printf '  %s %-14s %s\n' "$(dot_bad)" "$s" "$st"; fi
   done <<<"$rows"
   echo ""; printf '  %d of %d services up  %s\n' "$up" "$total" "$(bar "$up" "$total")"
+  if command -v python3 >/dev/null 2>&1; then printf '  Secure connection (TLS): %s\n' "$(python3 "$here/secure-connect.py" state 2>/dev/null || echo unknown)"; fi
 }
 bar() { local n=$1 t=$2 w=20 i out=""; [ "$t" -gt 0 ] || t=1; for ((i=0;i<w;i++)); do if [ $((i*t)) -lt $((n*w)) ]; then out+="$BAR_ON"; else out+="$BAR_OFF"; fi; done; printf '%s' "$out"; }
 cmd_logs() {
@@ -118,7 +134,7 @@ cmd_restore() {
   local a; read -r -p "  Type RESTORE to continue: " a || a=""
   [ "$a" = RESTORE ] || { echo "  Cancelled. Nothing was changed."; return 0; }
   need_docker || return 1
-  compose stop api ingest
+  compose stop api ingest || { echo "  Could not stop the selected services; restore refused."; return 1; }
   run_script restore.sh "$f"; local rc=$?
   compose start api ingest
   [ "$rc" = 0 ] && echo "  Restore finished; api and ingest started." || echo "  Restore FAILED (exit $rc); api and ingest were started again. Check the output above before using the platform."
@@ -142,7 +158,11 @@ profargs() { ai_on && echo "--profile ai"; }
 cmd_start() { need_docker || return 1; compose $(profargs) up -d && echo "  Started." ; }
 cmd_stop() { need_docker || return 1; compose $(profargs) stop && echo "  Stopped. Data is kept."; }
 cmd_restart() { need_docker || return 1; compose $(profargs) restart && echo "  Restarted."; }
-cmd_open() { local u="http://${HEXTHINGS_HOST:-localhost}:8080"; echo "  HexThings is at $u"; if command -v xdg-open >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then xdg-open "$u" >/dev/null 2>&1 || true; fi; }
+cmd_open() {
+  if [ -e "$root/.secure-deployment" ] || [ -L "$root/.secure-deployment" ]; then
+    echo "Use the HTTPS address verified during secure deployment acceptance. Legacy HTTP link suppressed; no trust bypass.";return 1
+  fi
+  local u="http://${HEXTHINGS_HOST:-localhost}:8080"; echo "  HexThings is at $u"; if command -v xdg-open >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then xdg-open "$u" >/dev/null 2>&1 || true; fi; }
 cmd_version() { if [ -d .git ] && command -v git >/dev/null 2>&1; then echo "  HexThings commit $(git rev-parse --short HEAD 2>/dev/null)"; else echo "  HexThings (installed from an archive, no git history here)"; fi; }
 cmd_ai() {
   need_docker || return 1
@@ -173,10 +193,111 @@ cmd_doctor() {
   echo ""; [ "$bad" = 0 ] && echo "  Doctor found nothing wrong." || echo "  Doctor found problems above. After fixing, run it again."
   return "$bad"
 }
+guided_secure_update_prepare() {
+  echo "  Prepare a private server update plan. This does not install or run an update."
+  echo "  Use an already-local candidate image selected for this installation. No download is performed."
+  echo "  The private bundle contains resolved secrets. Keep it on this server and do not share it."
+  local project image bundle answer
+  read -r -p "  Existing Compose project name: " project || return 1
+  read -r -p "  Already-local candidate image ID (sha256:...): " image || return 1
+  read -r -p "  New private bundle path directly inside this checkout: " bundle || return 1
+  echo "  No current configuration, service or database will be changed."
+  echo "  Existing or partial bundles will not be overwritten."
+  read -r -p "  Type PREPARE to create the private plan, or Enter to cancel: " answer || return 1
+  [ "$answer" = PREPARE ] || { echo "  Cancelled. No plan or update requested.";return 0; }
+  cmd_secure_update_prepare "$project" "$image" "$bundle"
+}
+cmd_secure_update_apply() {
+  command -v python3 >/dev/null 2>&1 || { echo "  Update apply needs Python3. Nothing changed.";return 1; }
+  local project=${1:-} receipt=${2:-}
+  if [ -z "$project" ] || [ -z "$receipt" ]; then
+    [ -t 0 ] || { echo "  Supply the existing project and exact prepared preflight.json path. Nothing changed.";return 2; }
+    read -r -p "  Existing Compose project name: " project || return 1
+    [ -n "$project" ] || { echo "  Cancelled. Nothing changed.";return 0; }
+    read -r -p "  Exact prepared application preflight.json path: " receipt || return 1
+    [ -n "$receipt" ] || { echo "  Cancelled. Nothing changed.";return 0; }
+  fi
+  python3 "$here/secure-update-apply.py" --root "$root" --project "$project" --receipt "$receipt"
+}
+guided_secure_update_apply() {
+  echo "  Apply or recover the exact reviewed server update plan through the journal-managed path."
+  echo "  This is the only supported update execution: it stops writers, proves retained data live,"
+  echo "  and never replays the database during rollback."
+  echo "  After the first successful secure update, the legacy Upgrade entry permanently refuses"
+  echo "  this installation; only this journal-managed path can change it afterwards."
+  echo "  Fresh TLS activation is not covered here and stays with Prepare private TLS setup."
+  cmd_secure_update_apply "${1:-}" "${2:-}"
+}
+cmd_secure_update_prepare() {
+  command -v python3 >/dev/null 2>&1 || { echo "  Update preparation needs Python3. Nothing changed.";return 1; }
+  [ "$#" = 3 ] && [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "  Supply exact existing project, already-local sha256 image ID and new private bundle path. No update requested.";return 2; }
+  python3 "$here/secure-update-prepare.py" --root "$root" --project "$1" --image "$2" --bundle "$3"
+}
+cmd_secure_update_review() {
+  command -v python3 >/dev/null 2>&1 || { echo "  Update review needs Python3. Nothing changed.";return 1; }
+  local project=${1:-} receipt=${2:-}
+  if [ -z "$project" ] || [ -z "$receipt" ]; then
+    [ -t 0 ] || { echo "  Supply the existing project and exact prepared preflight.json path. Nothing changed.";return 1; }
+    read -r -p "  Existing Compose project name: " project || return 1
+    read -r -p "  Exact prepared application preflight.json path: " receipt || return 1
+  fi
+  python3 "$here/secure-update-review.py" --root "$root" --project "$project" --receipt "$receipt"
+}
+cmd_secure_recovery_review() {
+  command -v python3 >/dev/null 2>&1 || { echo "  Recovery review needs Python3. Nothing changed.";return 1; }
+  python3 "$here/secure-recovery-review.py" --root "$root"
+}
+cmd_secure_readiness() {
+  command -v python3 >/dev/null 2>&1 || { echo "  Setup checks need Python3. Nothing changed.";return 1; }
+  local project=${1:-}
+  if [ -z "$project" ]; then
+    [ -t 0 ] || { echo "  Supply the exact existing Compose project name. No check run.";return 1; }
+    read -r -p "  Existing Compose project name: " project || return 1
+  fi
+  need_docker || return 1
+  python3 "$here/secure-readiness.py" --root "$root" --project "$project"
+}
+cmd_secure_prepare() {
+  command -v python3 >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1 || { echo "  Secure preparation needs Python3 and OpenSSL; nothing changed."; return 1; }
+  echo "  Prepare a private TLS deployment only. This does not activate it or open ports."
+  echo "  Use only an approved private LAN/VPN route and existing certificates. No CA, key or account is generated."
+  local approved ip host certs output base rc gid
+  read -r -p "  Is the private route already approved? Type PREPARE to continue: " approved || return 1
+  [ "$approved" = PREPARE ] || { echo "  Cancelled. Current installation unchanged."; return 0; }
+  read -r -p "  Private IPv4 address on this server: " ip || return 1
+  read -r -p "  Confirmed API/broker hostname (certificate SAN): " host || return 1
+  read -r -p "  Existing certificate directory: " certs || return 1
+  read -r -p "  New private output directory: " output || return 1
+  gid=$(id -g);[ "$gid" != 0 ] || gid=""
+  read -r -p "  Existing non-root shared group ID${gid:+ [$gid]}: " approved || return 1
+  gid=${approved:-$gid}
+  case "$gid" in ''|0|*[!0-9]*) echo "  A non-root shared group ID is required. Nothing changed.";return 1;; esac
+  need_docker || return 1
+  base=$(mktemp) || return 1;chmod 600 "$base"
+  if ! compose config --format json >"$base"; then rm -f "$base";echo "  Could not read current Compose. Nothing changed.";return 1;fi
+  python3 "$here/secure-setup.py" --base-config "$base" --bind "$ip" --host "$host" --certs "$certs" --output "$output" --shared-gid "$gid" --confirm-private-route
+  rc=$?;rm -f "$base";return "$rc"
+}
+cmd_secure_connect() {
+  command -v python3 >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1 || { echo "  Secure connection setup needs Python3 and OpenSSL; nothing changed."; return 1; }
+  need_docker || return 1
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && python3 -c 'import tkinter' >/dev/null 2>&1; then python3 "$here/secure-connect-gui.py"
+  else echo "  No desktop window available here, using the terminal version."; python3 "$here/secure-connect.py"; fi
+}
 dispatch() {
   case "$1" in
     single) shift; exec bash "$here/install.sh" "$@" ;;
     multi) shift; if [ $# -eq 0 ]; then if [ -t 0 ]; then guided_multi; else echo "multi node: bash scripts/setup.sh multi plan|render|check|drill --nodes n1=IP,n2=IP,n3=IP --vip IP"; echo "details: docs/ha-multi-node.md"; fi; else bash "$here/install-ha.sh" "$@"; fi ;;
+    secure-connect) cmd_secure_connect ;;
+    secure-tls-recover) shift; command -v python3 >/dev/null 2>&1 || { echo "  Needs Python3."; return 1; }
+      python3 "$here/secure-tls-activate.py" --root "$root" --project "${1:?usage: setup.sh secure-tls-recover PROJECT RECEIPT}" --receipt "${2:?usage: setup.sh secure-tls-recover PROJECT RECEIPT}" --recover ;;
+    secure-update-gui) python3 "$here/secure-update-gui.py" ;;
+    secure-update-prepare) shift;cmd_secure_update_prepare "$@" ;;
+    secure-update-apply) shift;cmd_secure_update_apply "${1:-}" "${2:-}" ;;
+    secure-update-review) shift;cmd_secure_update_review "${1:-}" "${2:-}" ;;
+    secure-readiness) shift;cmd_secure_readiness "${1:-}" ;;
+    secure-prepare) cmd_secure_prepare ;;
+    secure-recovery-review) cmd_secure_recovery_review ;;
     status) cmd_status ;; health) cmd_health ;; logs) shift; cmd_logs "${1:-}" ;;
     backup) run_script backup.sh ;; verify) shift; run_script restore.sh --verify "${1:?usage: setup.sh verify FILE}" ;;
     restore) shift; cmd_restore "${1:-}" ;; upgrade) run_script upgrade.sh ;;
@@ -191,9 +312,9 @@ if [ $# -gt 0 ]; then dispatch "$@"; exit $?; fi
 [ -t 0 ] && [ -t 1 ] || { echo "usage: setup.sh single|multi|status|health|logs|backup|verify|restore|upgrade|cluster|start|stop|restart|doctor|open|version|ai [args]  (the interactive menu needs a terminal)" >&2; exit 2; }
 
 # ---- interactive menu -------------------------------------------------------------------------
-labels=("Install single node" "Install multi node (3-node HA)" "Status" "Health check" "Follow logs" "Backup now" "Restore a backup" "Upgrade" "Cluster view" "Start" "Stop" "Restart" "Doctor" "AI status" "Open in browser" "Quit")
-hints=("one machine, Docker Compose (the guided installer)" "generate per-node setup with automatic database failover" "services and their state" "live probes with latency" "pick a service, Ctrl-C to stop" "Postgres dump to ./backups" "verify, confirm, then restore" "backup, update, health check, auto-rollback" "leader, replicas and lag (HA installs)" "start all services (and the AI model if installed)" "stop services, data is kept" "restart services" "checks Docker, disk, services, health, AI" "is the local AI model running" "print the web address, open it if a desktop is present" "")
-keys=(single multi status health logs backup restore upgrade cluster start stop restart doctor ai open quit)
+labels=("Install single node" "Install multi node (3-node HA)" "Status" "Health check" "Follow logs" "Backup now" "Restore a backup" "Upgrade" "Cluster view" "Start" "Stop" "Restart" "Doctor" "AI status" "Open in browser" "Prepare private TLS setup" "Check secure setup readiness" "Review interrupted setup" "Review prepared server update" "Prepare server update plan" "Apply reviewed server update" "Secure connection setup" "Quit")
+hints=("one-machine Docker setup" "plan automatic DB failover" "services and their state" "live probes and latency" "pick service; Ctrl-C stops" "Postgres dump to backups" "verify, confirm, restore" "legacy only; no secure upgrade" "HA leader, replicas and lag" "start; include saved AI model" "stop; keep data" "restart services" "Docker, disk, service checks" "local model status" "show/open web address" "prepare only; no activation" "check only; no changes" "review only; no recovery" "read-only; not update approval" "private plan; no update" "apply/recover; blocks legacy Upgrade" "guided time, address, certificates, TLS" "")
+keys=(single multi status health logs backup restore upgrade cluster start stop restart doctor ai open secure-prepare secure-readiness secure-recovery-review secure-update-review secure-update-prepare secure-update-apply secure-connect quit)
 sel=0; n=${#labels[@]}
 cleanup() { [ "$COLOR" = 1 ] && printf '\033[?25h'; }
 trap 'cleanup; echo; exit 130' INT TERM
@@ -235,6 +356,12 @@ while :; do
   fi
   k=${keys[$sel]}
   case "$k" in
+    secure-update-prepare) guided_secure_update_prepare;pause ;;
+    secure-update-apply) guided_secure_update_apply;pause ;;
+    secure-update-review) cmd_secure_update_review;pause ;;
+    secure-readiness) cmd_secure_readiness;pause ;;
+    secure-prepare) cmd_secure_prepare;pause ;;
+    secure-recovery-review) cmd_secure_recovery_review;pause ;;
     quit) echo "  Bye."; exit 0 ;;
     single) dispatch single; exit $? ;;
     multi) guided_multi; pause ;;

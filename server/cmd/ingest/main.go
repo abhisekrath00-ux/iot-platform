@@ -12,10 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/abhisekrath00-ux/iot-platform/server/internal/commission"
 	"github.com/abhisekrath00-ux/iot-platform/server/internal/flow"
 	"github.com/abhisekrath00-ux/iot-platform/server/internal/flow/jsfn"
 	"github.com/abhisekrath00-ux/iot-platform/server/internal/mqttconfig"
 	"github.com/abhisekrath00-ux/iot-platform/server/internal/notify"
+	"github.com/abhisekrath00-ux/iot-platform/server/internal/pairingproof"
 	"github.com/abhisekrath00-ux/iot-platform/server/internal/rules"
 	"github.com/abhisekrath00-ux/iot-platform/server/internal/store"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -95,6 +97,14 @@ func main() {
 	}
 
 	register(subTopic("t/+/g/+/telemetry"), handler)
+	// Diagnostic-only proof, never a device command or a measured reading.
+	if os.Getenv("BROKER_CERT_ONLY") == "1" && os.Getenv("MQTT_TLS") == "true" {
+		register(subTopic("t/+/g/+/pairing/proof"), func(_ mqtt.Client, m mqtt.Message) {
+			if _, err := pairingproof.Observe(ctx, st.Pool, m.Topic(), m.Payload()); err != nil {
+				log.Printf("pairing proof rejected: %v", err)
+			}
+		})
+	}
 
 	// Commissioning port-test results: the edge answers diag probes on
 	// t/<tenant>/g/<gateway>/diag/result. Topic identity is enforced the same
@@ -106,31 +116,17 @@ func main() {
 			log.Printf("diag drop: bad topic %q", m.Topic())
 			return
 		}
-		var res struct {
-			SessionID  string          `json:"session_id"`
-			OK         bool            `json:"ok"`
-			Error      string          `json:"error"`
-			Readings   json.RawMessage `json:"readings"`
-			LatencyMs  int64           `json:"latency_ms"`
-			FinishedAt time.Time       `json:"finished_at"`
-		}
+		var res commission.ProbeResult
 		if err := json.Unmarshal(m.Payload(), &res); err != nil || res.SessionID == "" {
 			log.Printf("diag drop: bad payload")
 			return
 		}
-		payload, _ := json.Marshal(res)
-		tag, err := st.Pool.Exec(ctx,
-			`UPDATE commissioning_sessions
-			 SET port_test = COALESCE(port_test,'{}'::jsonb) - 'result' || jsonb_build_object('result', $1::jsonb),
-			     state = CASE WHEN $2 THEN 'tested' ELSE 'failed' END,
-			     updated_at = now()
-			 WHERE id = $3 AND tenant_id = $4 AND gateway_id = $5`,
-			payload, res.OK, res.SessionID, parts[1], parts[3])
+		n, err := commission.RecordResult(ctx, st.Pool, parts[1], parts[3], res)
 		if err != nil {
 			log.Printf("diag update %s: %v", res.SessionID, err)
 			return
 		}
-		if tag.RowsAffected() == 0 {
+		if n == 0 {
 			log.Printf("diag drop: no session %s for topic identity %s/%s", res.SessionID, parts[1], parts[3])
 		}
 	}
@@ -279,7 +275,8 @@ func main() {
 	}
 	register(subTopic("t/+/g/+/fleet/ack"), ackHandler)
 	// Command ACKs from the edge: t/<tenant>/g/<gateway>/cmd/ack. Topic identity
-	// pins the ack to the command's own gateway; only 'sent' commands move.
+	// pins the ack to the command's own gateway. A claimed command can ACK before
+	// the API records broker acceptance; never drop that early ACK.
 	cmdAckHandler := func(_ mqtt.Client, m mqtt.Message) {
 		tenant, gw, ack, err := parseCmdAck(m.Topic(), m.Payload())
 		if err != nil {
@@ -293,7 +290,7 @@ func main() {
 		outcome, _ := json.Marshal(map[string]any{"edge_state": ack.State, "detail": ack.Detail, "at": ack.At})
 		if _, err := st.Pool.Exec(ctx,
 			`UPDATE commands SET status=$1, outcome=$2
-			 WHERE request_id=$3 AND tenant_id=$4 AND gateway_id=$5 AND status='sent'`,
+			 WHERE request_id=$3 AND tenant_id=$4 AND gateway_id=$5 AND status IN ('sent','outcome_unknown')`,
 			state, outcome, ack.RequestID, tenant, gw); err != nil {
 			log.Printf("cmd ack update: %v", err)
 		}

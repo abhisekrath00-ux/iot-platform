@@ -74,3 +74,41 @@ func TestDeriveState(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateWindowsProbePort(t *testing.T) {
+	for _, port := range []string{"COM1", "COM9", "COM12", "COM999"} {
+		p := goodProbe()
+		p.Port = port
+		if err := ValidateProbe(p); err != nil {
+			t.Errorf("%s: %v", port, err)
+		}
+	}
+	for _, port := range []string{"COM0", "COM01", "com3", "COM1000", "COM3/../x", `\\.\COM3`, "COM3\n"} {
+		p := goodProbe()
+		p.Port = port
+		if ValidateProbe(p) == nil {
+			t.Errorf("accepted %q", port)
+		}
+	}
+}
+
+func TestRawRangeTransportsAndBounds(t *testing.T) {
+	p := goodProbe()
+	p.Type = "u16"
+	p.RawRange = true
+	p.Count = 32
+	p.Transport = "tcp"
+	p.Host = "192.0.2.5"
+	p.NetPort = 502
+	p.Port = ""
+	if err := ValidateProbe(p); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []func(*Probe){func(p *Probe) { p.Transport = "http" }, func(p *Probe) { p.Host = "bad/path" }, func(p *Probe) { p.NetPort = 65536 }, func(p *Probe) { p.Func = 16 }, func(p *Probe) { p.Count = 33 }, func(p *Probe) { p.Register = 65535; p.Count = 2 }, func(p *Probe) { p.Type = "f32" }, func(p *Probe) { p.WordOrder = "cdab" }} {
+		bad := p
+		change(&bad)
+		if err := ValidateProbe(bad); err == nil {
+			t.Fatal("unsafe raw range accepted", bad)
+		}
+	}
+}

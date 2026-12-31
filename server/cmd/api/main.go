@@ -26,6 +26,7 @@ import (
 	"time"
 	_ "time/tzdata" // zone database inside the binary: air-gapped images may have none (quiet hours use IANA zones)
 
+	"github.com/abhisekrath00-ux/iot-platform/server/internal/applyadmission"
 	"github.com/abhisekrath00-ux/iot-platform/server/internal/auth"
 	"github.com/abhisekrath00-ux/iot-platform/server/internal/configaudit"
 	"github.com/abhisekrath00-ux/iot-platform/server/internal/enroll"
@@ -52,6 +53,11 @@ import (
 )
 
 type server struct {
+	commissioning *commissioningSetup // explicit local composition only, nil in product main
+	// Internal acceptance-only policy. No environment/route/startup enables it.
+	applySafetyCandidate bool
+	applyAttemptFence    *applyadmission.Fence
+
 	opsPublishHook func(topic string, payload []byte) error // tests only; nil means the real broker
 	st             *store.Store
 	secret         []byte
@@ -149,6 +155,12 @@ func main() {
 		log.Printf("google workspace connection enabled")
 	}
 	mux := http.NewServeMux()
+	// Candidate recovery remains off. No environment activation or schema mutation.
+	candidateClose, err := registerCandidateEnrollment(ctx, mux, enroll.CandidateServiceConfig{})
+	if err != nil {
+		log.Fatalf("candidate enrollment: %v", err)
+	}
+	defer candidateClose()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := st.Pool.Ping(r.Context()); err != nil {
 			http.Error(w, "db down", http.StatusServiceUnavailable)
@@ -158,7 +170,7 @@ func main() {
 	})
 
 	// Readiness is separate from liveness: a configured shared OAuth state store
-	// is required even though the optional response cache can fall back locally.
+	// is required even though optional response-cache read failures bypass caching.
 	checks := []func(context.Context) error{st.Pool.Ping}
 	if stateBackend == "redis" {
 		checks = append(checks, stateStoreReadiness(redisCli))
@@ -297,6 +309,7 @@ func main() {
 	api.HandleFunc("POST /v1/system/endpoints/check", s.checkEndpoint)
 	api.HandleFunc("DELETE /v1/system/endpoints/{id}", s.deleteEndpoint)
 	api.HandleFunc("GET /v1/system/health", s.systemHealth)
+	api.HandleFunc("GET /v1/system/processing-evidence", s.processingEvidence)
 	api.HandleFunc("GET /v1/system/metrics", s.systemMetrics)
 	api.HandleFunc("GET /v1/system/logs", s.systemLogs)
 	api.HandleFunc("GET /v1/system/prom", s.systemProm)
@@ -378,14 +391,27 @@ func main() {
 	api.HandleFunc("PUT /v1/dashboards/{id}", s.updateDashboard)
 	api.HandleFunc("PUT /v1/dashboards/{id}/customer", s.setDashboardCustomer)
 	api.HandleFunc("DELETE /v1/dashboards/{id}", s.deleteDashboard)
-	api.HandleFunc("POST /v1/enrollment/tokens", s.mintEnrollmentToken)
+	registerEnrollmentMint(api, s)
 	api.HandleFunc("GET /v1/gateways/{id}/edge-config", s.gatewayEdgeConfig)
+	api.HandleFunc("GET /v1/edge/self/setup", s.edgeSelfSetup)
+	api.HandleFunc("POST /v1/edge/self/serial-ports", s.reportSerialPorts)
+	api.HandleFunc("GET /v1/gateways/{id}/serial-ports", s.getSerialPorts)
+	api.HandleFunc("POST /v1/edge/self/verified-connection", s.reportVerifiedConnection)
+	api.HandleFunc("GET /v1/gateways/{id}/verified-connection", s.getVerifiedConnection)
+	api.HandleFunc("POST /v1/edge/self/identity-migrations", s.requestIdentityMigration)
+	api.HandleFunc("GET /v1/edge/self/identity-migrations/{id}", s.getIdentityMigration)
+	api.HandleFunc("POST /v1/edge/self/identity-migrations/{id}/broker-proof", s.createPairingProof)
+	api.HandleFunc("GET /v1/edge/self/broker-proofs/{proof}", s.getPairingProof)
+	api.HandleFunc("GET /v1/edge/identity-migrations", s.listIdentityMigrations)
+	api.HandleFunc("POST /v1/edge/identity-migrations/{id}/approve", s.approveIdentityMigration)
+	api.HandleFunc("POST /v1/edge/identity-migrations/{id}/revoke", s.revokePendingIdentityMigration)
 	api.HandleFunc("GET /v1/gateways", s.listGateways)
 	api.HandleFunc("POST /v1/gateways/{id}/scans", s.requestScan)
 	api.HandleFunc("POST /v1/gateways/{id}/ops", s.requestGatewayOp)
 	api.HandleFunc("GET /v1/gateways/{id}/ops", s.listGatewayOps)
 	api.HandleFunc("POST /v1/gateway-ops/{id}/approve", s.approveGatewayOp)
 	api.HandleFunc("POST /v1/gateways/{id}/config-push", s.pushGatewayConfig)
+	api.HandleFunc("GET /v1/gateways/{id}/source-readiness", s.sourceReadiness)
 	api.HandleFunc("GET /v1/gateways/{id}/config-push", s.listConfigPushes)
 	api.HandleFunc("GET /v1/gateways/{id}/scans", s.listScans)
 	api.HandleFunc("POST /v1/gateways/{id}/scans/{sid}/add", s.addScannedDevice)
@@ -449,6 +475,8 @@ func main() {
 	s.cached(api, "GET /v1/sites", s.listSites)
 	api.HandleFunc("POST /v1/sites", s.createSite)
 	api.HandleFunc("POST /v1/broker/acl/regenerate", s.regenerateBrokerACLHandler)
+	api.HandleFunc("GET /v1/commissioning/sessions", s.listCommissionSessions)
+	api.HandleFunc("POST /v1/gateways/{id}/source-setup", s.createExistingSourceSession)
 	api.HandleFunc("POST /v1/commissioning/sessions", s.createCommissionSession)
 	api.HandleFunc("GET /v1/commissioning/sessions/{id}", s.getCommissionSession)
 	api.HandleFunc("POST /v1/commissioning/sessions/{id}/profile", s.assignCommissionProfile)
@@ -491,8 +519,7 @@ func main() {
 	}
 	mux.HandleFunc("POST /v1/lorawan/uplink", s.lorawanUplink) // device token auth, like /v1/device/ingest
 	mux.HandleFunc("POST /v1/device/ingest", s.deviceIngest)   // device token auth, outside the session middleware
-	s.inner = s.invalidateOnWrite(s.activeUser(s.customerScope(api)))
-	mux.Handle("/v1/", auth.Middleware(s.secret, s.resolveAPIKey)(s.inner))
+	registerAuthenticatedAPI(mux, api, s)
 
 	// Only one replica runs the scheduler at a time (Postgres advisory lock).
 	go leader.Run(ctx, st.Pool, leaderReportScheduler, "report-scheduler", 10*time.Second, s.reportScheduler)
@@ -1032,38 +1059,68 @@ func commandTopic(tenant, gateway string) string { return "t/" + tenant + "/g/" 
 // dispatchCommand publishes an approved command. It is never retained (a
 // reconnecting gateway must not replay stale actuation); the envelope carries
 // expires_at and the gateway must drop expired commands. Status becomes 'sent'
-// only after the broker accepted the publish, else 'failed'. 'sent' is not
-// 'acked': nothing consumes the topic until the edge executor exists.
+// only after broker acceptance is recorded. 'outcome_unknown' means a durable
+// claim whose delivery cannot be proved, and is never automatically retried.
+// 'sent' is not an edge ACK or a measured physical outcome.
 func (s *server) dispatchCommand(r *http.Request, id string) string {
 	next, gw := s.dispatchCore(r.Context(), auth.Tenant(r), id)
 	s.audit(r, "command."+next, id, map[string]any{"topic_gateway": gw})
 	return next
 }
 
-// dispatchCore publishes one approved command and records sent or failed.
+// dispatchCore claims one approved, unexpired command before any publish. A
+// claim is durably outcome_unknown until broker acceptance or a gateway ACK is
+// recorded. Crashes and lost acknowledgements never re-arm an automatic retry.
 func (s *server) dispatchCore(ctx context.Context, tenant, id string) (next, gw string) {
+	return s.dispatchApproved(ctx, tenant, id, func(topic string, body []byte) error {
+		return s.publishCommand(ctx, topic, body)
+	})
+}
+
+func (s *server) dispatchApproved(ctx context.Context, tenant, id string, publish func(string, []byte) error) (next, gw string) {
 	var env commandEnvelope
 	var params string
 	var auto bool
 	err := s.st.Pool.QueryRow(ctx,
-		`SELECT request_id, gateway_id, device_id, action, parameters::text, approved_by, issued_at, expires_at, policy_version, auto_approved
-		 FROM commands WHERE request_id=$1 AND tenant_id=$2`, id, tenant).
+		`UPDATE commands SET status='outcome_unknown'
+		 WHERE request_id=$1 AND tenant_id=$2 AND status='approved'
+		 AND issued_at IS NOT NULL AND expires_at > now() AND approved_by IS NOT NULL
+		 RETURNING request_id, gateway_id, device_id, action, parameters::text,
+		 approved_by, issued_at, expires_at, policy_version, auto_approved`, id, tenant).
 		Scan(&env.RequestID, &gw, &env.Target, &env.Action, &params, &env.ApprovedBy, &env.IssuedAt, &env.ExpiresAt, &env.PolicyVersion, &auto)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "not_dispatched", ""
+		}
+		// A lost claim acknowledgement may follow a committed UPDATE. Do
+		// not tell the caller it was not dispatched or guess the row state.
+		return "outcome_unknown", ""
+	}
 	env.Parameters = json.RawMessage(params)
 	if auto {
 		env.Mode = "automatic"
 	}
-	if err == nil {
-		var b []byte
-		if b, err = json.Marshal(env); err == nil {
-			err = s.publishMQTTRetained(commandTopic(tenant, gw), b, false)
-		}
-	}
-	next = "sent"
+	body, err := json.Marshal(env)
 	if err != nil {
-		next = "failed"
+		return "outcome_unknown", gw
 	}
-	s.st.Pool.Exec(ctx, `UPDATE commands SET status=$1 WHERE request_id=$2 AND status='approved'`, next, id)
+	if ctx.Err() != nil || !time.Now().Before(env.ExpiresAt) || publish(commandTopic(tenant, gw), body) != nil {
+		// A publish error can mean the broker accepted a packet but its ACK
+		// was lost. Keep the claim, never mark it retryable or promise failure.
+		return "outcome_unknown", gw
+	}
+	tag, err := s.st.Pool.Exec(ctx,
+		`UPDATE commands SET status='sent' WHERE request_id=$1 AND tenant_id=$2 AND status='outcome_unknown'`, id, tenant)
+	if err != nil {
+		return "outcome_unknown", gw
+	}
+	if tag.RowsAffected() == 1 {
+		return "sent", gw
+	}
+	// An immediate gateway ACK may have won the race. Do not overwrite it.
+	if err := s.st.Pool.QueryRow(ctx, `SELECT status FROM commands WHERE request_id=$1 AND tenant_id=$2`, id, tenant).Scan(&next); err != nil {
+		return "outcome_unknown", gw
+	}
 	return next, gw
 }
 
@@ -1574,7 +1631,7 @@ func validProfilePoints(pts []map[string]any) error {
 
 func (s *server) listProfiles(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.st.Pool.Query(r.Context(),
-		`SELECT id, name, driver_profile, points, created_at FROM device_profiles WHERE tenant_id=$1 ORDER BY created_at DESC`,
+		`SELECT id, name, driver_profile, points, created_at, connection_defaults FROM device_profiles WHERE tenant_id=$1 ORDER BY created_at DESC`,
 		auth.Tenant(r))
 	if err != nil {
 		dbErr(w, err)
@@ -1584,10 +1641,10 @@ func (s *server) listProfiles(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for rows.Next() {
 		var id, name, drv string
-		var pts []byte
+		var pts, defaults []byte
 		var created time.Time
-		rows.Scan(&id, &name, &drv, &pts, &created)
-		out = append(out, map[string]any{"id": id, "name": name, "driver_profile": drv, "points": json.RawMessage(pts), "created_at": created})
+		rows.Scan(&id, &name, &drv, &pts, &created, &defaults)
+		out = append(out, map[string]any{"id": id, "name": name, "driver_profile": drv, "points": json.RawMessage(pts), "connection_defaults": json.RawMessage(defaults), "created_at": created})
 	}
 	writeJSON(w, 200, out)
 }
@@ -1597,9 +1654,10 @@ func (s *server) createProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name          string           `json:"name"`
-		DriverProfile string           `json:"driver_profile"`
-		Points        []map[string]any `json:"points"`
+		Name               string           `json:"name"`
+		DriverProfile      string           `json:"driver_profile"`
+		Points             []map[string]any `json:"points"`
+		ConnectionDefaults map[string]any   `json:"connection_defaults"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		http.Error(w, "bad json", 400)
@@ -1618,11 +1676,19 @@ func (s *server) createProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
+	if err := validateProfileDefaults(in.DriverProfile, in.ConnectionDefaults); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	if in.ConnectionDefaults == nil {
+		in.ConnectionDefaults = map[string]any{}
+	}
+	defaults, _ := json.Marshal(in.ConnectionDefaults)
 	pts, _ := json.Marshal(in.Points)
 	id := uuid.NewString()
 	_, err := s.st.Pool.Exec(r.Context(),
-		`INSERT INTO device_profiles(id,tenant_id,name,driver_profile,points,created_by) VALUES($1,$2,$3,$4,$5,$6)`,
-		id, auth.Tenant(r), name, in.DriverProfile, pts, auth.User(r))
+		`INSERT INTO device_profiles(id,tenant_id,name,driver_profile,points,created_by,connection_defaults) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+		id, auth.Tenant(r), name, in.DriverProfile, pts, auth.User(r), defaults)
 	if err != nil {
 		dbErr(w, err)
 		return

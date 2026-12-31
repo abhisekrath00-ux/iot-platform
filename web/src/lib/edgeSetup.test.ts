@@ -56,7 +56,7 @@ describe('edge setup', () => {
     expect(t.points.every((p) => p.register < 20480 || p.register > 21800)).toBe(true); // UINT64 energy counter range excluded
     // word order is NOT documented by ABB: no YAML without an explicit installer choice
     expect(t.wordOrderUnverified).toBe(true);
-    const base = { deviceId: 'm4m-1', templateId: 'abb-m4m', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'm4m-1', templateId: 'abb-m4m', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
     expect(validateDevice(base).join(' ')).toContain('Word order');
     expect(deviceYaml({ ...base, wordOrder: 'cdab' })).toContain('word_order: cdab');
     expect(deviceYaml({ ...base, wordOrder: 'abcd' })).toContain('word_order: abcd');
@@ -86,7 +86,7 @@ describe('edge setup', () => {
     expect(t.wordOrderUnverified).toBe(true);
     expect(t.pduBaseUnverified).toBe(true);
     expect(t.funcUnverified).toBe(true);
-    const base = { deviceId: 'em64-1', templateId: 'schneider-em6400ng', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'em64-1', templateId: 'schneider-em6400ng', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true };
     expect(validateDevice(base).join(' ')).toContain('Word order');
     expect(validateDevice({ ...base, wordOrder: 'abcd' }).join(' ')).toContain('Register base');
     expect(validateDevice({ ...base, wordOrder: 'abcd', pduBase: 'listed' as const }).join(' ')).toContain('Read function');
@@ -126,7 +126,7 @@ describe('edge setup', () => {
     expect(t.wordOrderUnverified).toBe(true);
     expect(t.pduBaseUnverified).toBeUndefined();
     expect(t.funcUnverified).toBeUndefined();
-    const base = { deviceId: 'iem3-1', templateId: 'schneider-iem3000', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'iem3-1', templateId: 'schneider-iem3000', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true };
     expect(validateDevice(base).join(' ')).toContain('Word order');
     const listed = deviceYaml({ ...base, wordOrder: 'abcd' });
     expect(listed).toContain('register: 3110'); // frequency verbatim (listed address = on-wire address, vendor-stated)
@@ -169,7 +169,7 @@ describe('edge setup', () => {
     expect(t.wordOrderUnverified).toBeUndefined();
     expect(t.pduBaseUnverified).toBeUndefined();
     expect(t.funcUnverified).toBeUndefined();
-    const base = { deviceId: 'b24-1', templateId: 'abb-b23-b24', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'b24-1', templateId: 'abb-b23-b24', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true };
     expect(validateDevice(base)).toEqual([]);
     const yaml = deviceYaml(base);
     expect(yaml).toContain('register: 23340'); // frequency verbatim (listed hex = on-wire address)
@@ -205,9 +205,9 @@ describe('edge setup', () => {
     expect(t.funcUnverified).toBe(true);
     expect(t.pduBaseUnverified).toBeUndefined();
     expect(t.stopBits).toBe(2); // vendor-stated serial: 8 data bits, parity none, 2 stop bits
-    const missing = validateDevice({ deviceId: 'umg-1', templateId: 'janitza-umg96rm', link: 'rtu', port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true });
+    const missing = validateDevice({ deviceId: 'umg-1', templateId: 'janitza-umg96rm', link: 'rtu', parity: 'none', port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true });
     expect(missing.length).toBeGreaterThan(0);
-    const base = { deviceId: 'umg-1', templateId: 'janitza-umg96rm', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, readFunc: 3 as const, provisionalConfirmed: true };
+    const base = { deviceId: 'umg-1', templateId: 'janitza-umg96rm', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, readFunc: 3 as const, provisionalConfirmed: true };
     expect(validateDevice(base)).toEqual([]);
     const yaml = deviceYaml(base);
     expect(yaml).toContain('register: 19000'); // verbatim
@@ -235,11 +235,11 @@ describe('edge setup', () => {
     expect(t.wordOrderUnverified).toBe(true);
     expect(t.funcUnverified).toBe(true);
     expect(t.pduBaseUnverified).toBe(true);
-    const missing = validateDevice({ deviceId: 'mc-1', templateId: 'kamstrup-multical-x03', link: 'rtu', port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true });
+    const missing = validateDevice({ deviceId: 'mc-1', templateId: 'kamstrup-multical-x03', link: 'rtu', parity: 'none', port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true });
     expect(missing.length).toBeGreaterThan(0);
     // units are dynamic on this meter: a separate acknowledgement is required
     expect(t.unitsUnverified).toBe(true);
-    const noUnits = { deviceId: 'mc-1', templateId: 'kamstrup-multical-x03', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, wordOrder: 'abcd' as const, readFunc: 3 as const, pduBase: 'listed' as const, provisionalConfirmed: true };
+    const noUnits = { deviceId: 'mc-1', templateId: 'kamstrup-multical-x03', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, wordOrder: 'abcd' as const, readFunc: 3 as const, pduBase: 'listed' as const, provisionalConfirmed: true };
     expect(validateDevice(noUnits).some((e) => e.startsWith('Configured units:'))).toBe(true);
     const base = { ...noUnits, unitsConfirmed: true };
     expect(validateDevice(base)).toEqual([]);
@@ -274,7 +274,7 @@ describe('edge setup', () => {
     expect(t.wordOrderUnverified).toBe(true);
     expect(t.pduBaseUnverified).toBe(true);
     expect(t.funcUnverified).toBe(true);
-    const base = { deviceId: 'pm-1', templateId: 'schneider-pm53xx', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'pm-1', templateId: 'schneider-pm53xx', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
     expect(validateDevice(base).join(' ')).toContain('Word order');
     expect(validateDevice({ ...base, wordOrder: 'abcd' }).join(' ')).toContain('Register base');
     expect(validateDevice({ ...base, wordOrder: 'abcd', pduBase: 'listed' as const }).join(' ')).toContain('Read function');
@@ -316,7 +316,7 @@ describe('edge setup', () => {
     const widths: Record<string, number> = { u16: 1, i16: 1, u32: 2, i32: 2, f32: 2, f64: 4 };
     const used = new Set<number>();
     for (const p of t.points) { const ty = p.type ?? t.type; const w = widths[ty] ?? 2; for (let r = p.register; r < p.register + w; r++) { expect(used.has(r)).toBe(false); used.add(r); } }
-    const base = { deviceId: 'd4-1', templateId: 'ime-conto-d4', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 19200, address: 5, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'd4-1', templateId: 'ime-conto-d4', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 19200, address: 5, intervalSec: 5, provisionalConfirmed: true };
     expect(validateDevice(base).join(' ')).toContain('Word order'); // no YAML until the word-order gate is chosen
     const y = deviceYaml({ ...base, wordOrder: 'abcd' });
     expect(y).toContain('register: 20537'); expect(y).toContain('register: 20592');
@@ -347,7 +347,7 @@ describe('edge setup', () => {
     const used = new Set<number>();
     for (const p of t.points) { const ty = p.type ?? t.type; const w = widths[ty] ?? 2; for (let r = p.register; r < p.register + w; r++) { expect(used.has(r)).toBe(false); used.add(r); } }
     // units gate: no YAML until the unit confirmation is ticked
-    const base = { deviceId: 'pm130-1', templateId: 'satec-pm130', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'pm130-1', templateId: 'satec-pm130', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
     expect(validateDevice(base).join(' ')).toContain('units');
     const y = deviceYaml({ ...base, unitsConfirmed: true });
     expect(y).toContain('register: 14468'); expect(y).toContain('register: 14720');
@@ -389,7 +389,7 @@ describe('edge setup', () => {
     const used = new Set<number>();
     for (const p of t.points) { const ty = p.type ?? t.type; const w = widths[ty] ?? 2; for (let r = p.register; r < p.register + w; r++) { expect(used.has(r)).toBe(false); used.add(r); } }
     // no installer gates on this one: provisional confirmation alone unlocks the YAML
-    const base = { deviceId: 'mc750-1', templateId: 'iskra-mc7x0', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 115200, address: 33, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'mc750-1', templateId: 'iskra-mc7x0', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 115200, address: 33, intervalSec: 5, provisionalConfirmed: true };
     const y = deviceYaml(base);
     expect(y).toContain('register: 104'); expect(y).toContain('register: 139');
     expect(y).toContain('func: 4'); expect(y).toContain('word_order: abcd');
@@ -427,7 +427,7 @@ describe('edge setup', () => {
     const widths: Record<string, number> = { u16: 1, i16: 1, u32: 2, i32: 2, f32: 2, f64: 4, t5: 2, t6: 2 };
     const used = new Set<number>();
     for (const p of t.points) { const ty = p.type ?? t.type; const w = widths[ty] ?? 2; for (let r = p.register; r < p.register + w; r++) { expect(used.has(r)).toBe(false); used.add(r); } }
-    const base = { deviceId: 'mc350-1', templateId: 'iskra-mc3x0', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 115200, address: 33, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'mc350-1', templateId: 'iskra-mc3x0', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 115200, address: 33, intervalSec: 5, provisionalConfirmed: true };
     const y = deviceYaml(base);
     expect(y).toContain('register: 104'); expect(y).toContain('register: 139');
     expect(y).toContain('func: 4'); expect(y).toContain('word_order: abcd');
@@ -464,7 +464,7 @@ describe('edge setup', () => {
     const used = new Set<number>();
     for (const p of t.points) { const ty = p.type ?? t.type; const w = widths[ty] ?? 2; for (let r = p.register; r < p.register + w; r++) { expect(used.has(r)).toBe(false); used.add(r); } }
     expect(t.points.length).toBe(34);
-    const base = { deviceId: 'mpr53cs-1', templateId: 'entes-mpr53cs', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true, wordOrder: 'abcd' as const };
+    const base = { deviceId: 'mpr53cs-1', templateId: 'entes-mpr53cs', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true, wordOrder: 'abcd' as const };
     const y = deviceYaml(base);
     expect(y).toContain('register: 58'); expect(y).toContain('func: 3');
   });
@@ -498,7 +498,7 @@ describe('edge setup', () => {
     const used = new Set<number>();
     for (const p of t.points) { const ty = p.type ?? t.type; const w = widths[ty] ?? 2; for (let r = p.register; r < p.register + w; r++) { expect(used.has(r)).toBe(false); used.add(r); } }
     expect(t.points.length).toBe(34);
-    const base = { deviceId: 'pmc53m-1', templateId: 'cet-pmc53m', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 9600, address: 100, intervalSec: 5, provisionalConfirmed: true, wordOrder: 'abcd' as const };
+    const base = { deviceId: 'pmc53m-1', templateId: 'cet-pmc53m', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 9600, address: 100, intervalSec: 5, provisionalConfirmed: true, wordOrder: 'abcd' as const };
     const y = deviceYaml(base);
     expect(y).toContain('register: 40052'); expect(y).toContain('func: 3'); expect(y).toContain('word_order: abcd');
   });
@@ -533,7 +533,7 @@ describe('edge setup', () => {
     const used = new Set<number>();
     for (const p of t.points) { const ty = p.type ?? t.type; const w = widths[ty] ?? 2; for (let r = p.register; r < p.register + w; r++) { expect(used.has(r)).toBe(false); used.add(r); } }
     expect(t.points.length).toBe(30);
-    const base = { deviceId: 'dmg610-1', templateId: 'lovato-dmg600', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'dmg610-1', templateId: 'lovato-dmg600', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
     const y = deviceYaml(base);
     expect(y).toContain('register: 21'); expect(y).toContain('func: 4'); expect(y).toContain('word_order: abcd');
   });
@@ -567,7 +567,7 @@ describe('edge setup', () => {
     const used = new Set<number>();
     for (const p of t.points) { const ty = p.type ?? t.type; const w = widths[ty] ?? 2; for (let r = p.register; r < p.register + w; r++) { expect(used.has(r)).toBe(false); used.add(r); } }
     expect(t.points.length).toBe(34);
-    const base = { deviceId: 'shark200-1', templateId: 'eig-shark-200', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 57600, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'shark200-1', templateId: 'eig-shark-200', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 57600, address: 1, intervalSec: 5, provisionalConfirmed: true };
     const y = deviceYaml(base);
     expect(y).toContain('register: 999'); expect(y).toContain('func: 3'); expect(y).toContain('word_order: abcd');
   });
@@ -601,7 +601,7 @@ describe('edge setup', () => {
     const used = new Set<number>();
     for (const p of t.points) { const ty = p.type ?? t.type; const w = widths[ty] ?? 2; for (let r = p.register; r < p.register + w; r++) { expect(used.has(r)).toBe(false); used.add(r); } }
     expect(t.points.length).toBe(32);
-    const base = { deviceId: 'dtsu666-1', templateId: 'chint-dtsu666', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: 'dtsu666-1', templateId: 'chint-dtsu666', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
     expect(validateDevice(base).some((e) => e.startsWith('Register base:'))).toBe(true); // gate blocks until base chosen
     const yListed = deviceYaml({ ...base, pduBase: 'listed' as const });
     expect(yListed).toContain('register: 8192'); expect(yListed).toContain('func: 3'); expect(yListed).toContain('word_order: abcd');
@@ -645,7 +645,7 @@ describe('edge setup', () => {
     const used = new Set<number>();
     for (const p of t.points) { const ty = p.type ?? t.type; const w = widths[ty] ?? 2; for (let r = p.register; r < p.register + w; r++) { expect(used.has(r)).toBe(false); used.add(r); } }
     // no installer gates on this one: provisional confirmation alone unlocks the YAML
-    const base = { deviceId: '7m38-1', templateId: 'finder-7m38', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 19200, address: 33, stopBits: 2 as const, intervalSec: 5, provisionalConfirmed: true }; // stopBits preset from the template's vendor-stated 8,N,2 default
+    const base = { deviceId: '7m38-1', templateId: 'finder-7m38', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 19200, address: 33, stopBits: 2 as const, intervalSec: 5, provisionalConfirmed: true }; // stopBits preset from the template's vendor-stated 8,N,2 default
     const y = deviceYaml(base);
     expect(y).toContain('register: 105'); expect(y).toContain('register: 140');
     expect(y).toContain('func: 4'); expect(y).toContain('word_order: abcd');
@@ -682,9 +682,9 @@ describe('edge setup', () => {
     expect(t.wordOrderUnverified).toBe(true);
     expect(t.funcUnverified).toBe(true);
     expect(t.pduBaseUnverified).toBe(true);
-    const missing = validateDevice({ deviceId: 'a10-1', templateId: 'socomec-diris-a10', link: 'rtu', port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true });
+    const missing = validateDevice({ deviceId: 'a10-1', templateId: 'socomec-diris-a10', link: 'rtu', parity: 'none', port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true });
     expect(missing.length).toBeGreaterThan(0); // no YAML until the three gates are chosen
-    const base = { deviceId: 'a10-1', templateId: 'socomec-diris-a10', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, wordOrder: 'abcd' as const, readFunc: 4 as const, pduBase: 'listed' as const, provisionalConfirmed: true };
+    const base = { deviceId: 'a10-1', templateId: 'socomec-diris-a10', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, wordOrder: 'abcd' as const, readFunc: 4 as const, pduBase: 'listed' as const, provisionalConfirmed: true };
     expect(validateDevice(base)).toEqual([]);
     const y = deviceYaml(base);
     expect(y).toContain('register: 50780'); // energy import verbatim (listed address)
@@ -725,7 +725,7 @@ describe('edge setup', () => {
     const widths: Record<string, number> = { u16: 1, i16: 1, u32: 2, i32: 2, f32: 2, f64: 4, t5: 2, t6: 2 };
     const used = new Set<number>();
     for (const p of t.points) { const ty = p.type ?? t.type; const w = widths[ty] ?? 2; for (let r = p.register; r < p.register + w; r++) { expect(used.has(r)).toBe(false); used.add(r); } }
-    const base = { deviceId: '7m24-1', templateId: 'finder-7m24', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 19200, address: 33, stopBits: 2 as const, intervalSec: 5, provisionalConfirmed: true };
+    const base = { deviceId: '7m24-1', templateId: 'finder-7m24', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 19200, address: 33, stopBits: 2 as const, intervalSec: 5, provisionalConfirmed: true };
     const y = deviceYaml(base);
     expect(y).toContain('register: 105'); expect(y).toContain('register: 140');
     expect(y).toContain('func: 4'); expect(y).toContain('word_order: abcd');
@@ -763,7 +763,7 @@ describe('edge setup', () => {
     expect(pt('pf_total').min).toBe(-2); expect(pt('pf_total').max).toBe(2); // sign convention unstated: wide range admits both encodings
     const used = new Set<number>();
     for (const p of t.points) { expect(used.has(p.register) || used.has(p.register + 1)).toBe(false); used.add(p.register); used.add(p.register + 1); }
-    const y = deviceYaml({ deviceId: 'pm8-1', templateId: 'schneider-pm8000', link: 'rtu', port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true });
+    const y = deviceYaml({ deviceId: 'pm8-1', templateId: 'schneider-pm8000', link: 'rtu', parity: 'none', port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true });
     expect(y).toContain('register: 3110'); expect(y).toContain('register: 2700');
     expect(y).toContain('func: 3'); expect(y).toContain('word_order: abcd');
   });
@@ -791,9 +791,9 @@ describe('edge setup', () => {
     expect(t.wordOrderUnverified).toBe(true);
     expect(t.funcUnverified).toBe(true);
     expect(t.pduBaseUnverified).toBe(true);
-    const missing = validateDevice({ deviceId: 'a40-1', templateId: 'socomec-diris-a40', link: 'rtu', port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true });
+    const missing = validateDevice({ deviceId: 'a40-1', templateId: 'socomec-diris-a40', link: 'rtu', parity: 'none', port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true });
     expect(missing.length).toBeGreaterThan(0); // no YAML until the three gates are chosen
-    const base = { deviceId: 'a40-1', templateId: 'socomec-diris-a40', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, wordOrder: 'abcd' as const, readFunc: 4 as const, pduBase: 'listed' as const, provisionalConfirmed: true };
+    const base = { deviceId: 'a40-1', templateId: 'socomec-diris-a40', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, wordOrder: 'abcd' as const, readFunc: 4 as const, pduBase: 'listed' as const, provisionalConfirmed: true };
     expect(validateDevice(base)).toEqual([]);
     expect(deviceYaml(base)).toContain('register: 19843'); // energy import verbatim (listed address)
     const minus1 = deviceYaml({ ...base, pduBase: 'minus1' as const });
@@ -1073,7 +1073,7 @@ describe('edge setup', () => {
     expect(t.points.some((p) => p.register === 0x5000 || p.register === 0x500A)).toBe(false);
     const used = new Set<number>();
     for (const p of t.points) { expect(used.has(p.register) || used.has(p.register + 1)).toBe(false); used.add(p.register); used.add(p.register + 1); }
-    const y = deviceYaml({ deviceId: 'pro-1', templateId: 'inepro-pro380', link: 'rtu', port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5 });
+    const y = deviceYaml({ deviceId: 'pro-1', templateId: 'inepro-pro380', link: 'rtu', parity: 'none', port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5 });
     expect(y).toContain('register: 20488'); expect(y).toContain('func: 3'); expect(y).toContain('word_order: abcd');
   });
   it('eastron-sdm72d-m registers match the manufacturer manual V1.4 part 3 (docs/devices/eastron-sdm72d-m.md)', () => {
@@ -1087,7 +1087,7 @@ describe('edge setup', () => {
     expect(reg('p_import')).toBe(0x0500); expect(reg('p_export')).toBe(0x0502);
     const used = new Set<number>();
     for (const p of t.points) { expect(used.has(p.register) || used.has(p.register + 1)).toBe(false); used.add(p.register); used.add(p.register + 1); }
-    const base72 = { deviceId: 'sdm72-1', templateId: 'eastron-sdm72d-m', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const base72 = { deviceId: 'sdm72-1', templateId: 'eastron-sdm72d-m', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
     expect(validateDevice(base72).join(' ')).toContain('Word order');
     const y = deviceYaml({ ...base72, wordOrder: 'dcba' });
     expect(y).toContain('word_order: dcba'); expect(y).toContain('func: 4'); expect(y).toContain('register: 52');
@@ -1108,7 +1108,7 @@ describe('edge setup', () => {
     const floats = t.points.filter((p) => p.id !== 'kwh_import');
     const used = new Set<number>();
     for (const p of floats) { expect(used.has(p.register) || used.has(p.register + 1)).toBe(false); used.add(p.register); used.add(p.register + 1); }
-    const baseA = { deviceId: 'acu-1', templateId: 'accuenergy-acuvim2', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const baseA = { deviceId: 'acu-1', templateId: 'accuenergy-acuvim2', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5, provisionalConfirmed: true };
     expect(validateDevice(baseA).join(' ')).toContain('Word order');
     const y = deviceYaml({ ...baseA, wordOrder: 'abcd' });
     expect(y).toContain('func: 3'); expect(y).toContain('register: 16384'); expect(y).toContain('type: u32'); expect(y).toContain('scale: 0.1');
@@ -1131,7 +1131,7 @@ describe('edge setup', () => {
     expect(reg('kwh_total')).toBe(342); // 30343
     const used = new Set<number>();
     for (const p of t.points) { expect(used.has(p.register) || used.has(p.register + 1)).toBe(false); used.add(p.register); used.add(p.register + 1); }
-    const b = { deviceId: 'ct-1', templateId: 'eastron-sdm72ct-m', link: 'rtu' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
+    const b = { deviceId: 'ct-1', templateId: 'eastron-sdm72ct-m', link: 'rtu' as const, parity: 'none' as const, port: '/dev/ttyUSB0', baud: 9600, address: 1, intervalSec: 5, provisionalConfirmed: true };
     expect(validateDevice(b).join(' ')).toContain('Word order');
     expect(deviceYaml({ ...b, wordOrder: 'abcd' })).toContain('func: 4');
   });
@@ -1165,7 +1165,7 @@ describe('edge setup', () => {
     // the full provisional text renders once in the safety block, never repeated as an error line
     for (const e of errs) expect(e.length).toBeLessThan(200);
     // shared gate messages carry no meter-specific register examples (the old pduBase hint named another vendor's register 3110)
-    const kErrs = validateDevice({ deviceId: 'x-1', templateId: 'kamstrup-multical-x03', link: 'rtu', port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5 });
+    const kErrs = validateDevice({ deviceId: 'x-1', templateId: 'kamstrup-multical-x03', link: 'rtu', parity: 'none', port: '/dev/ttyUSB0', baud: 19200, address: 1, intervalSec: 5 });
     for (const e of kErrs) expect(e).not.toContain('3110');
 
     expect(() => deviceYaml(d)).toThrow();

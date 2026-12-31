@@ -1,0 +1,21 @@
+{
+  "source_commit": "483cdba425ce6a7b285535d3bd9236d681d27804",
+  "observed_tip": "1f655f293deff6b362127b847c6a4c04ad07e921",
+  "coverage": "preserved exact publication-history copies; active local restored tests have separately recorded revisions",
+  "files": [
+    {
+      "original": "server/cmd/api/claim_attempt_service_test.go",
+      "deferred": "docs/deferred-candidate-tests/claim_attempt_service_test.go.deferred",
+      "sha256": "42ad60246106c6878f18ce3861474301956959305912895b0db3bd398a28024f",
+      "active_sha256": "9002301c9f49f66d72ba5dfdc38e6464b63444aad537537287140ffa986f2f3e",
+      "active_revision": "local bounded Linux commissioning, exact authenticated receipt and checked telemetry/data-denial acceptance; final publication held for review"
+    },
+    {
+      "original": "server/cmd/api/claim_runtime_pipeline_test.go",
+      "deferred": "docs/deferred-candidate-tests/claim_runtime_pipeline_test.go.deferred",
+      "sha256": "f20e7edb740d345e81d2031e8e02f9f02380c15af35c4c2b1042bea9f488b374",
+      "active_sha256": "b8bf2dcbd55c59bca3f70d62a73856982952f87e0f33fc5ed9d90e3170ce753b",
+      "active_revision": "local bounded Linux commissioning, exact authenticated receipt and checked telemetry/data-denial acceptance; final publication held for review"
+    }
+  ]
+}

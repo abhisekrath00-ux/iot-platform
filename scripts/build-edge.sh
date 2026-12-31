@@ -4,7 +4,7 @@
 # Output: dist/edge/
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-ver="${1:-0.2.1}"
+ver="${1:-0.2.3}"
 [[ "$ver" =~ ^[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,63}$ ]] || { echo 'invalid edge version' >&2; exit 2; }
 command -v dpkg-deb >/dev/null || { echo 'dpkg-deb is required for dashboard Ubuntu packages' >&2;exit 1; }
 command -v python3 >/dev/null || { echo 'python3 is required for package inventory' >&2;exit 1; }
@@ -16,7 +16,7 @@ for t in linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
   name="hexmon-edge-$ver-$os-$arch"; stage="$out/$name"; mkdir -p "$stage"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$ver" -o "$stage/edge-agent$ext" ./cmd/edge-agent
   cp packaging/edge-agent.example.yaml "$stage/"
-  if [ "$os" = linux ]; then cp packaging/install-linux.sh packaging/install.sh packaging/uninstall-linux.sh packaging/update-linux.sh packaging/edge-manager.sh "$stage/"; else cp packaging/install-windows.ps1 packaging/install.ps1 packaging/install.bat packaging/uninstall-windows.ps1 packaging/update-windows.ps1 packaging/setup-wizard.ps1 "$stage/"; fi
+  if [ "$os" = linux ]; then cp packaging/install-linux.sh packaging/install.sh packaging/uninstall-linux.sh packaging/update-linux.sh packaging/edge-manager.sh "$stage/"; else cp packaging/first-install-review.ps1 packaging/upgrade-transaction.ps1 packaging/install-windows.ps1 packaging/install.ps1 packaging/install.bat packaging/uninstall-windows.ps1 packaging/update-windows.ps1 packaging/setup-wizard.ps1 "$stage/"; fi
   # the repo can lose exec bits (web-based edits), but the shipped installers must stay runnable
   chmod 755 "$stage"/*.sh 2>/dev/null || true
   if [ "$os" = linux ] && command -v dpkg-deb >/dev/null; then

@@ -15,6 +15,10 @@ set +x
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -f docker-compose.yml ] || cd ..   # run from scripts/ inside a source checkout
+if [ -e .secure-deployment ] || [ -L .secure-deployment ]; then
+  echo "Secure deployment state exists. This legacy install/upgrade path cannot preserve its exact selection and rollback. Refusing lab Compose fallback; no services or files changed." >&2
+  exit 1
+fi
 LOG=install.log
 : > "$LOG"
 
@@ -162,7 +166,12 @@ port_busy() {
 }
 WEB_PORT="${WEB_PORT:-$( [ -f .env ] && sed -n 's/^WEB_PORT=//p' .env | head -1 || true )}"
 WEB_PORT="${WEB_PORT:-8080}"
-RUNNING=0; docker compose ps --status running -q 2>/dev/null | grep -q . && RUNNING=1
+# Consume the complete Compose output before testing for IDs. With pipefail,
+# grep -q can close early and turn a healthy Compose process into SIGPIPE.
+RUNNING=0
+if running_ids=$(docker compose ps --status running -q 2>/dev/null); then
+  [ -n "$running_ids" ] && RUNNING=1
+fi
 if [ "$RUNNING" = 1 ]; then ok "an existing install is running; this will update it in place"
 else
   for p in "$WEB_PORT" 8000 1883 5432; do
@@ -331,5 +340,6 @@ say ""
 say "  Stop:      docker compose stop        Start: docker compose start"
 say "  Back up:   ./scripts/backup.sh        Logs:  docker compose logs -f api"
 say "  Next:      Add device (guided scan and onboarding), Settings (email, SSO, AI)"
+say "  Secure:    bash scripts/setup.sh secure-connect   (guided time, address, certificates, TLS; optional)"
 [ "$WARNINGS" -eq 0 ] || say "  Note:      $WARNINGS warning(s) above. The log is in $LOG."
 exit 0

@@ -1,0 +1,7 @@
+# Candidate enrollment publication history
+
+The two .go.deferred files preserve exact test bytes introduced in483cdba425ce6a7b285535d3bd9236d681d27804 without matching implementation.87b168cee5dfdc774e976c81d7006145b3395452 deferred them after ordinary CI compile failure. The manifest preserves original hashes and paths. These .deferred copies never compile and are not additional coverage.
+
+The current LOCAL integration restores the tests to their original server/cmd/api paths alongside the eleven existing candidate implementation/schema/test files. The active claim_attempt_service_test.go has a reviewed test-only exact-owned fixture cleanup and failure-cut revision; its original archived bytes remain unchanged. The manifest records original and active hashes separately. claim_runtime_pipeline_test.go remains byte-identical. Its results must be reported separately from this history. No production main registration, schema migration, environment activation or owner credentials are supplied. Restoration alone does not establish enabled service, handoff or installation readiness. Only the original .go test paths count if a suite actually runs; archived copies are history, not another passed or skipped suite.
+
+Candidate trust/package lifecycle and production integration remain separate review gates. Do not enable endpoints or install schema as a consequence of restoring these fixtures.
