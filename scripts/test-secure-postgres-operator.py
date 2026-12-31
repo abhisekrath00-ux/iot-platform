@@ -38,7 +38,7 @@ class Tests(unittest.TestCase):
             elif 'sha256sum'in args:
                 record=operator.record();names=[name for name in sorted(record['files'])if record['directory']+'/'+name in args];output='\n'.join(record['files'][name]+'  '+record['directory']+'/'+name for name in names)+'\n'
             elif args[-1]=='connection-readiness':output=json.dumps({'version':1,'status':'connected','database':'application','user':'ci'})
-            elif args[-1]in {'inspect-reviewed','apply-reviewed'}:output='{"status":"exact_reviewed_additive_93"}'
+            elif args[-1]in {'inspect-reviewed','apply-reviewed'}:output='{"status":"exact_reviewed_additive_94"}'
             else:output=''if kwargs['text']else b''
             return subprocess.CompletedProcess(args,0,output,''if kwargs['text']else b'')
         operator=m.LocalOperator(journal,Catalog(),'sha256:'+'b'*64,lambda:None,run)
@@ -57,7 +57,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(operator.record()['stage'],'ready')
             backup=pathlib.Path(td)/'backup.dump';backup.write_bytes(b'verified-fixture');backup.chmod(0o600)
             value={'schema_attempted':m.application.ADDED,'backup':{'path':str(backup),'sha256':m.state.digest(backup),'verified_archive':True}}
-            for action in ['inspect-reviewed','apply-reviewed']:self.assertEqual(operator(value,action)['status'],'exact_reviewed_additive_93')
+            for action in ['inspect-reviewed','apply-reviewed']:self.assertEqual(operator(value,action)['status'],'exact_reviewed_additive_94')
             runs=[(args,kwargs)for args,kwargs in calls if args[-1]in {'inspect-reviewed','apply-reviewed'}]
             self.assertEqual(len(runs),2)
             for args,kwargs in runs:
@@ -153,7 +153,7 @@ class Tests(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('app',HERE/'secure-application-docker.py');app=importlib.util.module_from_spec(spec);spec.loader.exec_module(app)
         obj=object.__new__(app.DockerApplication);events=[]
         obj.verify_writers_stopped=lambda _:events.append('stopped')
-        obj.maintenance_operator=lambda value,action:events.append(action)or {'version':1,'status':'exact_reviewed_additive_93','runtime_accepted':False}
+        obj.maintenance_operator=lambda value,action:events.append(action)or {'version':1,'status':'exact_reviewed_additive_94','runtime_accepted':False}
         obj.operator({},'inspect-reviewed')
         self.assertEqual(events,['stopped','inspect-reviewed'])
         def refuse(_):raise ValueError('writer still running')

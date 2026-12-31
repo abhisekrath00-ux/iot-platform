@@ -56,12 +56,12 @@ class RuntimeAcceptance:
             if (not isinstance(schema,dict)or set(schema)!={'version','status','packaged_count','applied_count','pending_migrations','unknown_migrations','deployment_approved'}
                     or schema['version']!=1 or schema['status']!='migration_ledger_current'
                     or schema['deployment_approved']is not False
-                    or type(schema['applied_count'])is not int or schema['applied_count']!=93
-                    or type(schema['packaged_count'])is not int or schema['packaged_count']!=93
+                    or type(schema['applied_count'])is not int or schema['applied_count']!=94
+                    or type(schema['packaged_count'])is not int or schema['packaged_count']!=94
                     or schema['pending_migrations']!=[]or schema['unknown_migrations']!=[]):
-                raise ValueError('Running candidate read-only operator readiness is not exact reviewed93.')
-            if adaptermod.app.check_schema(operator('setupctl','inspect-reviewed'))!='exact_reviewed_additive_93':
-                raise ValueError('Candidate schema objects/history are not exactly reviewed93.')
+                raise ValueError('Running candidate read-only operator readiness is not exact reviewed94.')
+            if adaptermod.app.check_schema(operator('setupctl','inspect-reviewed')) not in adaptermod.app.REVIEWED_ADDITIVE:
+                raise ValueError('Candidate schema objects/history are not a reviewed additive schema.')
         # A required separate callback covers source config, current operations,
         # ingest/background behavior and any owner-specific acceptance scope.
         # It must raise on missing evidence, never return True as an approval.

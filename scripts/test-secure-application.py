@@ -38,7 +38,7 @@ class Effects:
         self.action('verify-all-writers-stopped')
         if not self.stopped:raise ValueError('writer still active')
     def apply_reviewed_schema(self,*args):
-        self.schema='exact_reviewed_additive_93';self.rows.append('post-backup-telemetry');self.action('apply-reviewed-schema')
+        self.schema='exact_reviewed_additive_94';self.rows.append('post-backup-telemetry');self.action('apply-reviewed-schema')
     def inspect_reviewed_schema(self,*args):
         self.action('inspect-schema');return {'version':1,'status':self.schema,'runtime_accepted':False}
     def start_candidate(self,*args):self.stopped=False;self.action('start-candidate')
@@ -62,6 +62,20 @@ class Tests(unittest.TestCase):
         images={name:item['image']for name,item in old['services'].items()}
         receipt.write_text(json.dumps({'version':1,'status':'preflight_only','activation_allowed':False,'project':'fixture','root':str(root),'current_services':{name:{'image':image}for name,image in images.items()},'files':{str(path):state.digest(path)for path in [previous,candidate]},'previous_files':{str(previous):state.digest(previous)}}));receipt.chmod(0o600)
         return ('fixture',previous,candidate,images,receipt)
+    def test_reviewed_additive_status_window_is_deliberate_and_closed(self):
+        # 94 is current (the reviewed baseline grew by the verified-connection migration);
+        # 93 stays accepted so an installation that has not taken it yet can still activate.
+        # Anything else, including a bare count or a future status, fails closed.
+        for ok in ['exact_reviewed_additive_93','exact_reviewed_additive_94','exact_reviewed_baseline_89']:
+            self.assertEqual(app.check_schema({'version':1,'status':ok,'runtime_accepted':False}),ok)
+        for bad in ['exact_reviewed_additive_92','exact_reviewed_additive_95','exact_reviewed_additive_94x','partial','',None]:
+            with self.assertRaises(ValueError):
+                app.check_schema({'version':1,'status':bad,'runtime_accepted':False})
+        with self.assertRaises(ValueError):
+            app.check_schema({'version':1,'status':'exact_reviewed_additive_94','runtime_accepted':True})
+        with self.assertRaises(ValueError):
+            app.check_schema({'version':2,'status':'exact_reviewed_additive_94','runtime_accepted':False})
+
     def test_only_writer_images_change_and_mcp_is_included(self):
         old=self.config();new=copy.deepcopy(old);images={name:OLD for name in old['services']}
         for name in ['api','ingest','mcp']:new['services'][name]['image']=NEW
@@ -104,7 +118,7 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):app.ApplicationTransaction(journal,effects).activate(*args)
                 self.assertEqual(journal.read()['phase'],'restored')
             self.assertIn('verify-prior-schema-compatibility',effects.calls)
-            self.assertEqual(effects.schema,'exact_reviewed_additive_93')
+            self.assertEqual(effects.schema,'exact_reviewed_additive_94')
             self.assertIn('post-backup-telemetry',effects.rows)
             self.assertEqual(state.selection(root)['config'],str(args[1]))
     def test_process_loss_at_every_effect_blocks_then_requires_exact_schema_recovery(self):
@@ -119,7 +133,7 @@ class Tests(unittest.TestCase):
                     with self.assertRaises(ValueError):transport.Transaction(journal,effects).recover()
                     app.ApplicationTransaction(journal,effects).recover()
                     self.assertEqual(journal.read()['phase'],'restored')
-                if effects.schema=='exact_reviewed_additive_93':self.assertIn('verify-prior-schema-compatibility',effects.calls)
+                if effects.schema=='exact_reviewed_additive_94':self.assertIn('verify-prior-schema-compatibility',effects.calls)
                 self.assertEqual(state.selection(root)['config'],str(args[1]))
     def test_partial_schema_or_failed_compatibility_keeps_writers_stopped_and_menu_blocked(self):
         for damage in ['partial','compatibility','archive']:

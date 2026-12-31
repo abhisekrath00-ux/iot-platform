@@ -19,8 +19,8 @@ class Adapter:
     def call(self,args):
         self.calls.append(args);action=args[-1]
         if action=='setup-capabilities':v={'version':1,'protocols':list(m.adaptermod.readiness.REQUIRED_PROTOCOLS),'activates_deployment':False}
-        elif action=='setup-readiness':v={'version':1,'status':'migration_ledger_current','applied_count':93,'packaged_count':93,'pending_migrations':[],'unknown_migrations':[],'deployment_approved':False}
-        else:v={'version':1,'status':'exact_reviewed_additive_93','runtime_accepted':False}
+        elif action=='setup-readiness':v={'version':1,'status':'migration_ledger_current','applied_count':94,'packaged_count':94,'pending_migrations':[],'unknown_migrations':[],'deployment_approved':False}
+        else:v={'version':1,'status':'exact_reviewed_additive_94','runtime_accepted':False}
         if self.damage==action:v['status']='bad';v['version']=0
         return json.dumps(v)
 class Client:

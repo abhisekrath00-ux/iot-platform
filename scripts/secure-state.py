@@ -211,7 +211,7 @@ class Journal:
         if value.get('kind') == 'application_bootstrap':
             schema = value.get('schema_result', {})
             if (not value.get('schema_attempted') or schema.get('version') != 1
-                    or schema.get('status') != 'exact_reviewed_additive_93'
+                    or schema.get('status') not in {'exact_reviewed_additive_93', 'exact_reviewed_additive_94'}
                     or schema.get('runtime_accepted') is not False):
                 raise ValueError('Application schema result missing; no deployment selection.')
         check_manifest(value['files'])
